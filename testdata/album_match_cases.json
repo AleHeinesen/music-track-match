@@ -1,0 +1,68 @@
+{
+  "$comment": "Golden test cases for Stage-2 verified album tracklist matching using purely synthetic fixtures, including pure-translation unique-duration fallback and ambiguity/qualifier guards.",
+  "albumTrackCases": [
+    {
+      "name": "pure_translation_unique_duration_excludes_instrumental",
+      "description": "Zero shared characters between target and candidate titles on a verified album; Instrumental track of identical duration is excluded by qualifier gate, leaving unique vocal track.",
+      "albumSim": 0.95,
+      "target": {
+        "title": "星海序曲",
+        "artists": ["Alex Composer"],
+        "album": "Cosmic Suite OST",
+        "durationMs": 132000
+      },
+      "albumTracks": [
+        { "id": "t1", "title": "Launch Sequence", "artists": ["Alex Composer"], "durationMs": 235000 },
+        { "id": "t2", "title": "Starlight Overture", "artists": ["Alex Composer"], "durationMs": 132000 },
+        { "id": "t3", "title": "Starlight Overture (Instrumental)", "artists": ["Alex Composer"], "durationMs": 132000 }
+      ],
+      "expectId": "t2"
+    },
+    {
+      "name": "pure_translation_ambiguous_duration_rejected",
+      "description": "When two non-instrumental tracks fall within the +/-5s ambiguity window on the album, pure-translation fallback MUST reject rather than guess.",
+      "albumSim": 0.95,
+      "target": {
+        "title": "星海序曲",
+        "artists": ["Alex Composer"],
+        "album": "Cosmic Suite OST",
+        "durationMs": 132000
+      },
+      "albumTracks": [
+        { "id": "a1", "title": "Starlight Overture", "artists": ["Alex Composer"], "durationMs": 132000 },
+        { "id": "a2", "title": "Nebula Drift", "artists": ["Alex Composer"], "durationMs": 135000 }
+      ],
+      "expectId": null
+    },
+    {
+      "name": "pure_translation_track_number_mismatch_rejected",
+      "description": "If both target and unique-duration candidate carry track numbers that disagree, reject the fallback.",
+      "albumSim": 0.95,
+      "target": {
+        "title": "星海序曲",
+        "artists": ["Alex Composer"],
+        "album": "Cosmic Suite OST",
+        "durationMs": 132000,
+        "trackNo": 5
+      },
+      "albumTracks": [
+        { "id": "t2", "title": "Starlight Overture", "artists": ["Alex Composer"], "durationMs": 132000, "trackNo": 2 }
+      ],
+      "expectId": null
+    }
+  ],
+  "albumNameCases": [
+    {
+      "name": "volume_number_conflict_rejected",
+      "target": "City Lights Vol.1",
+      "candidate": "City Lights Vol.2",
+      "expectMatch": false
+    },
+    {
+      "name": "bilingual_bracketed_album_matches",
+      "target": "東方星語 (东方星语)",
+      "candidate": "东方星语",
+      "expectMatch": true
+    }
+  ]
+}

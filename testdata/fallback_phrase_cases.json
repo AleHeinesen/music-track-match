@@ -1,0 +1,29 @@
+{
+  "$comment": "Golden test cases for Stage-3 format-agnostic fallback phrase extraction using purely synthetic titles.",
+  "cases": [
+    {
+      "title": "Midnight Breeze ~月光小夜曲~",
+      "mustInclude": ["Midnight Breeze", "月光小夜曲"]
+    },
+    {
+      "title": "Midnight Breeze 午后微风",
+      "mustInclude": ["Midnight Breeze", "午后微风"]
+    },
+    {
+      "title": "午后微风 Midnight Breeze",
+      "mustInclude": ["午后微风", "Midnight Breeze"]
+    },
+    {
+      "title": "Midnight Breeze warm sunset",
+      "mustInclude": ["Midnight Breeze", "warm sunset"]
+    },
+    {
+      "title": "warm sunset Midnight Breeze",
+      "mustInclude": ["warm sunset", "Midnight Breeze"]
+    },
+    {
+      "title": "星の雨 (星之雨)",
+      "mustInclude": ["星の雨"]
+    }
+  ]
+}

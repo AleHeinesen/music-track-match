@@ -1,0 +1,41 @@
+{
+  "title": {
+    "strictDiceMin": 0.85,
+    "bracketCoreDiceMin": 0.9,
+    "bracketCoreScoreScale": 0.95,
+    "strictSubsetDiceMin": 0.72,
+    "strictSubsetMinOverlapRunes": 4,
+    "relaxedSubsetMinOverlapRunes": 4,
+    "relaxedSubsetMinScore": 0.78,
+    "relaxedBilateralArtistAlbumMinRunes": 4,
+    "relaxedBilateralArtistAlbumMinRatio": 0.45,
+    "relaxedBilateralAlbumOnlyMinRunes": 5,
+    "relaxedBilateralAlbumOnlyMinRatio": 0.45,
+    "relaxedBilateralArtistOnlyMinRunes": 6,
+    "relaxedBilateralArtistOnlyMinRatio": 0.5
+  },
+  "album": {
+    "strictDiceMin": 0.82,
+    "bracketCoreDiceMin": 0.9,
+    "strictSubsetDiceMin": 0.72,
+    "strictSubsetMinOverlapRunes": 4
+  },
+  "artist": {
+    "tokenSetDiceMin": 0.9
+  },
+  "durationSeconds": {
+    "strictRelativeRatio": 0.03,
+    "strictArtistAndAlbumMin": 8,
+    "strictArtistOrAlbumMin": 4,
+    "tier1Max": 2,
+    "relaxedWithAlbumMax": 3,
+    "relaxedArtistOnlyMax": 2,
+    "albumPureTranslationAmbiguityWindow": 5,
+    "albumPureTranslationMax": 2
+  },
+  "recall": {
+    "maxMatchCandidates": 3,
+    "maxFallbackPhrases": 4,
+    "minFallbackPhraseRunes": 3
+  }
+}

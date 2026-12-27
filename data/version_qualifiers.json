@@ -1,0 +1,250 @@
+{
+  "harmlessNoiseTags": [
+    "remaster",
+    "remastered",
+    "explicit",
+    "clean"
+  ],
+  "canonicalTags": {
+    "ft": "feat",
+    "featuring": "feat",
+    "inst": "inst",
+    "instrumental": "inst",
+    "offvocal": "inst",
+    "lessvocal": "inst",
+    "novocal": "inst",
+    "karaoke": "inst",
+    "カラオケ": "inst",
+    "インスト": "inst",
+    "インストゥルメンタル": "inst",
+    "オフボーカル": "inst",
+    "伴奏": "inst",
+    "伴奏版": "inst",
+    "伴奏曲": "inst",
+    "纯伴奏": "inst",
+    "原版伴奏": "inst",
+    "消音版": "inst",
+    "无人声": "inst",
+    "无人声版": "inst",
+    "纯音乐": "inst",
+    "纯音乐版": "inst",
+    "ver": "ver",
+    "version": "ver",
+    "live": "live",
+    "现场": "live",
+    "现场版": "live",
+    "演唱会": "live",
+    "演唱会版": "live",
+    "remix": "remix",
+    "混音": "remix",
+    "混音版": "remix",
+    "dj": "dj",
+    "dj版": "dj",
+    "acoustic": "acoustic",
+    "unplugged": "acoustic",
+    "不插电": "acoustic",
+    "不插电版": "acoustic",
+    "demo": "demo",
+    "cover": "cover",
+    "covered": "cover",
+    "tribute": "cover",
+    "歌ってみた": "cover",
+    "翻唱": "cover",
+    "翻唱版": "cover",
+    "翻自": "cover",
+    "国语": "lang_zh",
+    "国语版": "lang_zh",
+    "中文版": "lang_zh",
+    "普通话版": "lang_zh",
+    "mandarin": "lang_zh",
+    "粤语": "lang_yue",
+    "粤语版": "lang_yue",
+    "cantonese": "lang_yue",
+    "英语版": "lang_en",
+    "英文版": "lang_en",
+    "english": "lang_en",
+    "日语版": "lang_ja",
+    "日文版": "lang_ja",
+    "japanese": "lang_ja",
+    "韩语版": "lang_ko",
+    "韩文版": "lang_ko",
+    "korean": "lang_ko",
+    "钢琴版": "piano",
+    "钢琴曲": "piano",
+    "piano": "piano",
+    "吉他版": "guitar",
+    "guitar": "guitar",
+    "加速": "spedup",
+    "加速版": "spedup",
+    "spedup": "spedup",
+    "nightcore": "spedup",
+    "降调": "slowed",
+    "降调版": "slowed",
+    "慢速": "slowed",
+    "慢速版": "slowed",
+    "slowed": "slowed",
+    "升调": "pitched",
+    "升调版": "pitched",
+    "女声版": "female",
+    "女生版": "female",
+    "男声版": "male",
+    "男生版": "male"
+  },
+  "multiWordPhrases": [
+    {
+      "tokens": [
+        "off",
+        "vocal"
+      ],
+      "canonical": "inst"
+    },
+    {
+      "tokens": [
+        "off",
+        "vocals"
+      ],
+      "canonical": "inst"
+    },
+    {
+      "tokens": [
+        "less",
+        "vocal"
+      ],
+      "canonical": "inst"
+    },
+    {
+      "tokens": [
+        "less",
+        "vocals"
+      ],
+      "canonical": "inst"
+    },
+    {
+      "tokens": [
+        "without",
+        "vocal"
+      ],
+      "canonical": "inst"
+    },
+    {
+      "tokens": [
+        "without",
+        "vocals"
+      ],
+      "canonical": "inst"
+    },
+    {
+      "tokens": [
+        "no",
+        "vocal"
+      ],
+      "canonical": "inst"
+    },
+    {
+      "tokens": [
+        "no",
+        "vocals"
+      ],
+      "canonical": "inst"
+    },
+    {
+      "tokens": [
+        "minus",
+        "one"
+      ],
+      "canonical": "inst"
+    },
+    {
+      "tokens": [
+        "minus",
+        "1"
+      ],
+      "canonical": "inst"
+    },
+    {
+      "tokens": [
+        "backing",
+        "track"
+      ],
+      "canonical": "inst"
+    },
+    {
+      "tokens": [
+        "sped",
+        "up"
+      ],
+      "canonical": "spedup"
+    },
+    {
+      "tokens": [
+        "dj",
+        "版"
+      ],
+      "canonical": "dj"
+    }
+  ],
+  "strictQualifiers": [
+    "inst",
+    "live",
+    "remix",
+    "dj",
+    "acoustic",
+    "demo",
+    "cover",
+    "lang_zh",
+    "lang_yue",
+    "lang_en",
+    "lang_ja",
+    "lang_ko",
+    "piano",
+    "guitar",
+    "spedup",
+    "slowed",
+    "pitched",
+    "female",
+    "male"
+  ],
+  "cjkVersionSuffixes": [
+    "原版伴奏",
+    "纯音乐版",
+    "纯音乐",
+    "纯伴奏",
+    "伴奏版",
+    "伴奏曲",
+    "伴奏",
+    "消音版",
+    "无人声版",
+    "无人声",
+    "演唱会版",
+    "演唱会",
+    "现场版",
+    "现场",
+    "混音版",
+    "混音",
+    "不插电版",
+    "不插电",
+    "翻唱版",
+    "翻唱",
+    "普通话版",
+    "国语版",
+    "中文版",
+    "粤语版",
+    "英语版",
+    "英文版",
+    "日语版",
+    "日文版",
+    "韩语版",
+    "韩文版",
+    "钢琴版",
+    "钢琴曲",
+    "吉他版",
+    "加速版",
+    "降调版",
+    "慢速版",
+    "升调版",
+    "女声版",
+    "女生版",
+    "男声版",
+    "男生版"
+  ]
+}

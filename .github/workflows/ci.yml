@@ -1,0 +1,35 @@
+name: Conformance CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate JSON data tables and golden test fixtures
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          for folder in ("data", "testdata"):
+              files = sorted(pathlib.Path(folder).glob("*.json"))
+              assert files, f"no JSON files in {folder}/"
+              for p in files:
+                  json.loads(p.read_text("utf-8"))
+                  print(f"JSON OK: {p}")
+          PY
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: reference/go/go.mod
+          cache-dependency-path: reference/go/go.sum
+
+      - name: Run Go reference conformance suite
+        working-directory: reference/go
+        run: |
+          go vet ./...
+          go test -v -race ./...

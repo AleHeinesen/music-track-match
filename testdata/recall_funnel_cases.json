@@ -1,0 +1,75 @@
+{
+  "$comment": "End-to-end 3-stage probability-ordered early-stopping recall funnel scenarios using purely synthetic fixtures.",
+  "cases": [
+    {
+      "name": "stage1_fast_path_stops_immediately",
+      "description": "When Stage 1 full-title + artist search returns a playable Tier-3 match, Stages 2 and 3 must NOT run.",
+      "target": {
+        "title": "微风",
+        "artists": ["林屿"],
+        "album": "初夏",
+        "durationMs": 245000
+      },
+      "mockTrackSearches": {
+        "微风 林屿": [
+          { "id": "track-breeze", "title": "微风", "artists": ["林屿"], "album": "初夏", "durationMs": 245000 }
+        ]
+      },
+      "mockAlbumSearches": {},
+      "mockAlbums": {},
+      "expectId": "track-breeze",
+      "expectMaxSearchCalls": 1
+    },
+    {
+      "name": "stage2_album_lookup_resolves_subtitled_track",
+      "description": "Stage 1 returns unrelated tracks ranked by the CJK subtitle; Stage 2 locates City Lights Vol.2 album and resolves Midnight Breeze cleanly.",
+      "target": {
+        "title": "Midnight Breeze ~月光小夜曲~",
+        "artists": ["azure.quartet"],
+        "album": "City Lights Vol.2",
+        "durationMs": 215000
+      },
+      "mockTrackSearches": {
+        "Midnight Breeze ~月光小夜曲~ azure.quartet": [
+          { "id": "wrong-1", "title": "月光小夜曲 ～ Moonlight", "artists": ["Other Ensemble"], "album": "Night Classics", "durationMs": 255000 }
+        ]
+      },
+      "mockAlbumSearches": {
+        "City Lights Vol.2 azure.quartet": [
+          { "id": "al-cl2", "name": "City Lights Vol.2", "artists": ["Azure.Quartet"] }
+        ]
+      },
+      "mockAlbums": {
+        "al-cl2": {
+          "album": { "id": "al-cl2", "name": "City Lights Vol.2", "artists": ["Azure.Quartet"] },
+          "tracks": [
+            { "id": "tr-mb", "title": "Midnight Breeze", "artists": ["Azure.Quartet"], "album": "City Lights Vol.2", "durationMs": 215000 },
+            { "id": "tr-br", "title": "breeze", "artists": ["Azure.Quartet"], "album": "City Lights Vol.2", "durationMs": 260000 }
+          ]
+        }
+      },
+      "expectId": "tr-mb",
+      "expectMaxSearchCalls": 3
+    },
+    {
+      "name": "stage3_edge_phrase_resolves_albumless_same_script_prefix",
+      "description": "Single with no album and same-script English prefix misses Stage 1, skips Stage 2, and resolves via Stage 3 edge-phrase fallback.",
+      "target": {
+        "title": "warm sunset Midnight Breeze",
+        "artists": ["azure.quartet"],
+        "album": "",
+        "durationMs": 215000
+      },
+      "mockTrackSearches": {
+        "Midnight Breeze azure.quartet": [
+          { "id": "tr-mb", "title": "Midnight Breeze", "artists": ["Azure.Quartet"], "album": "City Lights Vol.2", "durationMs": 215000 },
+          { "id": "tr-br", "title": "breeze", "artists": ["Azure.Quartet"], "album": "City Lights Vol.2", "durationMs": 260000 }
+        ]
+      },
+      "mockAlbumSearches": {},
+      "mockAlbums": {},
+      "expectId": "tr-mb",
+      "expectMaxSearchCalls": 4
+    }
+  ]
+}

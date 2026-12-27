@@ -1,0 +1,264 @@
+{
+  "$comment": "Language-agnostic golden test suite for track fingerprint matching using purely synthetic fixtures. Every implementation MUST pass 100% of these cases.",
+  "cases": [
+    {
+      "name": "exact_match_rejects_cover_and_instrumental",
+      "description": "Track with parenthetical edition suffix matches original artist and rejects cover and instrumental.",
+      "target": {
+        "title": "微风（正式版）",
+        "artists": ["林屿"],
+        "album": "初夏",
+        "durationMs": 245000
+      },
+      "candidates": [
+        { "id": "wrong-artist", "title": "微风", "artists": ["翻唱歌手"], "album": "翻唱合集", "durationMs": 245000 },
+        { "id": "inst-version", "title": "微风 (伴奏)", "artists": ["林屿"], "album": "初夏", "durationMs": 245000 },
+        { "id": "exact", "title": "微风", "artists": ["林屿"], "album": "初夏", "durationMs": 245000 }
+      ],
+      "expectId": "exact",
+      "expectMinTier": 3
+    },
+    {
+      "name": "tilde_subtitle_matches_base_title",
+      "description": "Track with tilde-enclosed CJK subtitle matches base English title and rejects a different track on the same album.",
+      "target": {
+        "title": "Midnight Breeze ~月光小夜曲~",
+        "artists": ["azure.quartet"],
+        "album": "City Lights Vol.2",
+        "durationMs": 215000
+      },
+      "candidates": [
+        { "id": "wrong-breeze", "title": "breeze", "artists": ["Azure.Quartet"], "album": "City Lights Vol.2", "durationMs": 260000 },
+        { "id": "midnight-breeze", "title": "Midnight Breeze", "artists": ["Azure.Quartet"], "album": "City Lights Vol.2", "durationMs": 215000 }
+      ],
+      "expectId": "midnight-breeze",
+      "expectMinTier": 3
+    },
+    {
+      "name": "unpunctuated_cjk_suffix_matches_base",
+      "description": "Mixed-script title with CJK suffix and no delimiter matches base English title.",
+      "target": {
+        "title": "Midnight Breeze 午后微风",
+        "artists": ["azure.quartet"],
+        "album": "City Lights Vol.2",
+        "durationMs": 215000
+      },
+      "candidates": [
+        { "id": "wrong-breeze", "title": "breeze", "artists": ["Azure.Quartet"], "album": "City Lights Vol.2", "durationMs": 260000 },
+        { "id": "midnight-breeze", "title": "Midnight Breeze", "artists": ["Azure.Quartet"], "album": "City Lights Vol.2", "durationMs": 215000 }
+      ],
+      "expectId": "midnight-breeze",
+      "expectMinTier": 3
+    },
+    {
+      "name": "unpunctuated_cjk_prefix_matches_base",
+      "description": "Mixed-script title with CJK prefix before English core matches base English title.",
+      "target": {
+        "title": "午后微风 Midnight Breeze",
+        "artists": ["azure.quartet"],
+        "album": "City Lights Vol.2",
+        "durationMs": 215000
+      },
+      "candidates": [
+        { "id": "wrong-breeze", "title": "breeze", "artists": ["Azure.Quartet"], "album": "City Lights Vol.2", "durationMs": 260000 },
+        { "id": "midnight-breeze", "title": "Midnight Breeze", "artists": ["Azure.Quartet"], "album": "City Lights Vol.2", "durationMs": 215000 }
+      ],
+      "expectId": "midnight-breeze",
+      "expectMinTier": 3
+    },
+    {
+      "name": "same_script_english_suffix_matches_base",
+      "description": "Same-script English title with extra suffix words and no punctuation matches base title.",
+      "target": {
+        "title": "Midnight Breeze warm sunset",
+        "artists": ["azure.quartet"],
+        "album": "City Lights Vol.2",
+        "durationMs": 215000
+      },
+      "candidates": [
+        { "id": "wrong-breeze", "title": "breeze", "artists": ["Azure.Quartet"], "album": "City Lights Vol.2", "durationMs": 260000 },
+        { "id": "midnight-breeze", "title": "Midnight Breeze", "artists": ["Azure.Quartet"], "album": "City Lights Vol.2", "durationMs": 215000 }
+      ],
+      "expectId": "midnight-breeze",
+      "expectMinTier": 3
+    },
+    {
+      "name": "same_script_english_prefix_matches_base",
+      "description": "Same-script English title with extra prefix words before core title matches base title.",
+      "target": {
+        "title": "warm sunset Midnight Breeze",
+        "artists": ["azure.quartet"],
+        "album": "City Lights Vol.2",
+        "durationMs": 215000
+      },
+      "candidates": [
+        { "id": "wrong-breeze", "title": "breeze", "artists": ["Azure.Quartet"], "album": "City Lights Vol.2", "durationMs": 260000 },
+        { "id": "midnight-breeze", "title": "Midnight Breeze", "artists": ["Azure.Quartet"], "album": "City Lights Vol.2", "durationMs": 215000 }
+      ],
+      "expectId": "midnight-breeze",
+      "expectMinTier": 3
+    },
+    {
+      "name": "bilateral_different_affixes_plagiarism_core_block",
+      "description": "Both platforms append different non-overlapping affixes ('Midnight Breeze XXX' vs 'YYY Midnight Breeze'); shared core block still matches.",
+      "target": {
+        "title": "Midnight Breeze ~月光小夜曲~",
+        "artists": ["azure.quartet"],
+        "album": "City Lights Vol.2",
+        "durationMs": 215000
+      },
+      "candidates": [
+        { "id": "bilateral-match", "title": "夜色爵士 Midnight Breeze", "artists": ["Azure.Quartet"], "album": "City Lights Vol.2", "durationMs": 216000 }
+      ],
+      "expectId": "bilateral-match",
+      "expectMinTier": 3
+    },
+    {
+      "name": "original_beats_cover_with_identical_title",
+      "description": "Original artist + album with shorter base title MUST outrank a cover artist with 100% identical title.",
+      "target": {
+        "title": "Midnight Breeze ~月光小夜曲~",
+        "artists": ["azure.quartet"],
+        "album": "City Lights Vol.2",
+        "durationMs": 215000
+      },
+      "candidates": [
+        { "id": "cover-hijack", "title": "Midnight Breeze ~月光小夜曲~", "artists": ["Random Cover Band"], "album": "Night Covers", "durationMs": 215000 },
+        { "id": "original", "title": "Midnight Breeze", "artists": ["Azure.Quartet"], "album": "City Lights Vol.2", "durationMs": 215000 }
+      ],
+      "expectId": "original",
+      "expectMinTier": 3
+    },
+    {
+      "name": "sequence_number_conflict_rejected",
+      "description": "Different numeric track indices ('OST 01' vs 'OST 08') must be rejected despite large shared prefix, same artist, album, and duration.",
+      "target": {
+        "title": "星海旅途 交响组曲 OST 01",
+        "artists": ["白川明"],
+        "album": "Starlight OST",
+        "durationMs": 180000
+      },
+      "candidates": [
+        { "id": "ost-08", "title": "星海旅途 交响组曲 OST 08", "artists": ["白川明"], "album": "Starlight OST", "durationMs": 180000 }
+      ],
+      "expectId": null
+    },
+    {
+      "name": "original_never_matches_inst_or_cover_same_single",
+      "description": "On the same single with identical artist, album, and duration, original vocal MUST NOT match any Inst or Cover variant.",
+      "target": {
+        "title": "星の雨",
+        "artists": ["ハルカ"],
+        "album": "星の雨",
+        "durationMs": 252000
+      },
+      "candidates": [
+        { "id": "i1", "title": "星の雨 (Instrumental)", "artists": ["ハルカ"], "album": "星の雨", "durationMs": 252000 },
+        { "id": "i2", "title": "星の雨 -Off Vocal-", "artists": ["ハルカ"], "album": "星の雨", "durationMs": 252000 },
+        { "id": "i3", "title": "星の雨 (Less Vocal)", "artists": ["ハルカ"], "album": "星の雨", "durationMs": 252000 },
+        { "id": "i4", "title": "星の雨 (Backing Track)", "artists": ["ハルカ"], "album": "星の雨", "durationMs": 252000 },
+        { "id": "i5", "title": "星の雨 (オフボーカル)", "artists": ["ハルカ"], "album": "星の雨", "durationMs": 252000 },
+        { "id": "i6", "title": "星の雨 (カラオケ)", "artists": ["ハルカ"], "album": "星の雨", "durationMs": 252000 },
+        { "id": "i7", "title": "星の雨 (伴奏)", "artists": ["ハルカ"], "album": "星の雨", "durationMs": 252000 },
+        { "id": "i8", "title": "星の雨 (消音版)", "artists": ["ハルカ"], "album": "星の雨", "durationMs": 252000 },
+        { "id": "c1", "title": "星の雨 (Cover)", "artists": ["ハルカ"], "album": "星の雨", "durationMs": 252000 },
+        { "id": "c2", "title": "星の雨 (翻唱)", "artists": ["ハルカ"], "album": "星の雨", "durationMs": 252000 },
+        { "id": "c3", "title": "星の雨 歌ってみた", "artists": ["ハルカ"], "album": "星の雨", "durationMs": 252000 }
+      ],
+      "expectId": null
+    },
+    {
+      "name": "inst_variants_match_across_languages",
+      "description": "Two different spellings of Instrumental ('Off Vocal' vs '伴奏') normalize to {inst} and match each other while rejecting the vocal original.",
+      "target": {
+        "title": "星の雨 (Off Vocal)",
+        "artists": ["ハルカ"],
+        "album": "星の雨",
+        "durationMs": 252000
+      },
+      "candidates": [
+        { "id": "orig", "title": "星の雨", "artists": ["ハルカ"], "album": "星の雨", "durationMs": 252000 },
+        { "id": "banzou", "title": "星の雨 (伴奏)", "artists": ["ハルカ"], "album": "星の雨", "durationMs": 252000 }
+      ],
+      "expectId": "banzou",
+      "expectMinTier": 3
+    },
+    {
+      "name": "kana_to_romaji_artist_and_title",
+      "description": "Katakana/Hiragana titles and artist names match their Hepburn/Kunrei-shiki romaji equivalents.",
+      "target": {
+        "title": "キラキラ",
+        "artists": ["ミライ"],
+        "album": "アオイ",
+        "durationMs": 210000
+      },
+      "candidates": [
+        { "id": "rom1", "title": "kirakira", "artists": ["Mirai"], "album": "Aoi", "durationMs": 210000 }
+      ],
+      "expectId": "rom1",
+      "expectMinTier": 3
+    },
+    {
+      "name": "traditional_and_shinjitai_fold_to_simplified",
+      "description": "Traditional Chinese and Japanese Shinjitai characters fold cleanly to Simplified Chinese.",
+      "target": {
+        "title": "夢の櫻樂",
+        "artists": ["蒼井健"],
+        "album": "響聲",
+        "durationMs": 240000
+      },
+      "candidates": [
+        { "id": "simp1", "title": "梦の樱乐", "artists": ["苍井健"], "album": "响声", "durationMs": 240000 }
+      ],
+      "expectId": "simp1",
+      "expectMinTier": 3
+    },
+    {
+      "name": "kanji_artist_vs_romaji_artist_via_album_tier2",
+      "description": "When an artist uses Kanji on one platform and Romaji on another (zero textual overlap), matching album + title + duration still succeeds at Tier 2.",
+      "target": {
+        "title": "Blue Horizon",
+        "artists": ["黒田悠"],
+        "album": "Blue Horizon / Nightfall",
+        "durationMs": 250000
+      },
+      "candidates": [
+        { "id": "bh-1", "title": "Blue Horizon", "artists": ["KurodaYu"], "album": "Blue Horizon / Nightfall", "durationMs": 250000 }
+      ],
+      "expectId": "bh-1",
+      "expectMinTier": 2
+    },
+    {
+      "name": "harmless_remastered_noise_tag_ignored",
+      "description": "Release annotations like 'Remastered' do not block matching the original recording.",
+      "target": {
+        "title": "Northern Lights",
+        "artists": ["Studio Ensemble"],
+        "album": "Polar Suite",
+        "durationMs": 310000
+      },
+      "candidates": [
+        { "id": "rem", "title": "Northern Lights (Remastered)", "artists": ["Studio Ensemble"], "album": "Polar Suite", "durationMs": 310000 }
+      ],
+      "expectId": "rem",
+      "expectMinTier": 3
+    },
+    {
+      "name": "version_qualifiers_piano_yue_slowed_rejected",
+      "description": "Language, instrument, and speed variants never cross-match the original.",
+      "target": {
+        "title": "微风",
+        "artists": ["林屿"],
+        "album": "初夏",
+        "durationMs": 245000
+      },
+      "candidates": [
+        { "id": "yue", "title": "微风 (粤语版)", "artists": ["林屿"], "album": "初夏", "durationMs": 245000 },
+        { "id": "piano", "title": "微风 (钢琴版)", "artists": ["林屿"], "album": "初夏", "durationMs": 245000 },
+        { "id": "slowed", "title": "微风 (降调版)", "artists": ["林屿"], "album": "初夏", "durationMs": 245000 },
+        { "id": "acoustic", "title": "微风 (Acoustic)", "artists": ["林屿"], "album": "初夏", "durationMs": 245000 }
+      ],
+      "expectId": null
+    }
+  ]
+}
