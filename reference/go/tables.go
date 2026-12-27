@@ -1,15 +1,20 @@
 package trackmatch
 
 import (
+	"embed"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
-	"path/filepath"
+	"sync"
 	"time"
 )
 
+//go:embed embedded/*.json
+var embeddedData embed.FS
+
 // Tables holds all language-agnostic lookup tables and thresholds loaded from
-// the repository's data/ directory.
+// the repository's canonical JSON files (data/*.json).
 type Tables struct {
 	CJKFold          map[rune]rune
 	KanaRomaji       map[string][2]string
@@ -75,8 +80,44 @@ func sec(s float64) time.Duration {
 	return time.Duration(s * float64(time.Second))
 }
 
-// LoadTables loads the 4 canonical JSON files from dataDir.
+var (
+	defaultOnce    sync.Once
+	defaultMatcher *Matcher
+	defaultErr     error
+)
+
+// Default returns a ready-to-use, thread-safe Matcher initialized from the
+// canonical JSON tables embedded inside this package. External Go projects can
+// import this package and call trackmatch.Default() directly without shipping
+// any external data files.
+func Default() *Matcher {
+	defaultOnce.Do(func() {
+		sub, err := fs.Sub(embeddedData, "embedded")
+		if err != nil {
+			defaultErr = err
+			return
+		}
+		tables, err := LoadTablesFromFS(sub)
+		if err != nil {
+			defaultErr = err
+			return
+		}
+		defaultMatcher = NewMatcher(tables)
+	})
+	if defaultErr != nil {
+		panic(fmt.Sprintf("trackmatch: failed to load embedded tables: %v", defaultErr))
+	}
+	return defaultMatcher
+}
+
+// LoadTables loads the 4 canonical JSON files from a directory on disk.
 func LoadTables(dataDir string) (*Tables, error) {
+	return LoadTablesFromFS(os.DirFS(dataDir))
+}
+
+// LoadTablesFromFS loads the 4 canonical JSON files from any fs.FS (such as an
+// embed.FS or os.DirFS).
+func LoadTablesFromFS(fsys fs.FS) (*Tables, error) {
 	t := &Tables{
 		CJKFold:          map[rune]rune{},
 		KanaRomaji:       map[string][2]string{},
@@ -85,9 +126,8 @@ func LoadTables(dataDir string) (*Tables, error) {
 		StrictQualifiers: map[string]bool{},
 	}
 
-	// 1. cjk_fold.json
 	var rawCJK map[string]string
-	if err := readJSON(filepath.Join(dataDir, "cjk_fold.json"), &rawCJK); err != nil {
+	if err := readJSONFromFS(fsys, "cjk_fold.json", &rawCJK); err != nil {
 		return nil, err
 	}
 	for k, v := range rawCJK {
@@ -97,12 +137,10 @@ func LoadTables(dataDir string) (*Tables, error) {
 		}
 	}
 
-	// 2. kana_romaji.json
-	if err := readJSON(filepath.Join(dataDir, "kana_romaji.json"), &t.KanaRomaji); err != nil {
+	if err := readJSONFromFS(fsys, "kana_romaji.json", &t.KanaRomaji); err != nil {
 		return nil, err
 	}
 
-	// 3. version_qualifiers.json
 	var vq struct {
 		HarmlessNoiseTags  []string          `json:"harmlessNoiseTags"`
 		CanonicalTags      map[string]string `json:"canonicalTags"`
@@ -110,7 +148,7 @@ func LoadTables(dataDir string) (*Tables, error) {
 		StrictQualifiers   []string          `json:"strictQualifiers"`
 		CJKVersionSuffixes []string          `json:"cjkVersionSuffixes"`
 	}
-	if err := readJSON(filepath.Join(dataDir, "version_qualifiers.json"), &vq); err != nil {
+	if err := readJSONFromFS(fsys, "version_qualifiers.json", &vq); err != nil {
 		return nil, err
 	}
 	for _, s := range vq.HarmlessNoiseTags {
@@ -123,30 +161,30 @@ func LoadTables(dataDir string) (*Tables, error) {
 	}
 	t.CJKSuffixes = vq.CJKVersionSuffixes
 
-	// 4. config_defaults.json
-	if err := readJSON(filepath.Join(dataDir, "config_defaults.json"), &t.Config); err != nil {
+	if err := readJSONFromFS(fsys, "config_defaults.json", &t.Config); err != nil {
 		return nil, err
 	}
 	return t, nil
 }
 
-func readJSON(path string, dst any) error {
-	b, err := os.ReadFile(path)
+func readJSONFromFS(fsys fs.FS, name string, dst any) error {
+	b, err := fs.ReadFile(fsys, name)
 	if err != nil {
-		return fmt.Errorf("read %s: %w", path, err)
+		return fmt.Errorf("read %s: %w", name, err)
 	}
 	if err := json.Unmarshal(b, dst); err != nil {
-		return fmt.Errorf("parse %s: %w", path, err)
+		return fmt.Errorf("parse %s: %w", name, err)
 	}
 	return nil
 }
 
 // Matcher executes all specification algorithms using a loaded Tables instance.
+// A Matcher is safe for concurrent use by multiple goroutines once constructed.
 type Matcher struct {
 	Tables *Tables
 }
 
-// NewMatcher constructs a Matcher backed by tables.
+// NewMatcher constructs a Matcher backed by custom tables.
 func NewMatcher(tables *Tables) *Matcher {
 	return &Matcher{Tables: tables}
 }

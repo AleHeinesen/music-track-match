@@ -53,11 +53,26 @@ music-track-match/
 3. 按规范实现 `BuildFingerprint`、`CompareFingerprints`、`MatchFromAlbumTracks`、`ExtractFallbackPhrases` 和三跳 `RecallEngine`；
 4. 用 [`testdata/`](testdata/) 中的全部 JSON 用例跑一遍验收，100% 通过即符合规范。
 
-## 运行 Go 参考实现测试
+## 直接引入 Go 参考包
+
+[`reference/go`](reference/go/README.md) 是一个独立、零配置的标准 Go module（内置嵌入 `data/*.json` 词表，并由 CI 校验与根目录 `data/*.json` 逐字节一致）：
+
+```bash
+go get github.com/AleHeinesen/music-track-match/reference/go@main
+```
+
+```go
+import trackmatch "github.com/AleHeinesen/music-track-match/reference/go"
+
+m := trackmatch.Default()
+best, ok := m.MatchTrack(target, candidates)
+```
+
+本地运行全量一致性测试：
 
 ```bash
 cd reference/go
-go test -v -race ./...
+go test -count=1 -v -race ./...
 ```
 
 ## 欢迎贡献边界案例

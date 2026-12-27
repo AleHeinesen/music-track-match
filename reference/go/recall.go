@@ -1,9 +1,33 @@
 package trackmatch
 
 import (
-	"slices"
 	"strings"
 )
+
+// CachedAlbum holds the Stage-2 album tracklist lookup result for reuse across
+// tracks belonging to the same album.
+type CachedAlbum struct {
+	AlbumID  string
+	AlbumSim float64
+	Tier     int
+	Tracks   []Track
+}
+
+// AlbumCache optionally caches Stage-2 album lookups (keyed by normalized
+// album name + primary artist) so subsequent tracks from the same album incur
+// zero extra provider requests.
+type AlbumCache interface {
+	GetAlbum(key string) (CachedAlbum, bool)
+	PutAlbum(key string, val CachedAlbum)
+}
+
+// RecallOptions configures optional behavior for RecallWithOptions.
+type RecallOptions struct {
+	// Limit caps the number of returned candidates (<= 0 uses Config.Recall.MaxMatchCandidates).
+	Limit int
+	// AlbumCache optionally caches Stage-2 album tracklist lookups across calls.
+	AlbumCache AlbumCache
+}
 
 func hasStrongPlayableMatch(byID map[string]Candidate) bool {
 	for _, rc := range byID {
@@ -64,10 +88,17 @@ func (m *Matcher) MatchAlbumScored(target Album, candidates []Album) (*Album, in
 // Recall executes the 3-stage probability-ordered early-stopping recall funnel
 // defined in SPEC.md Section 6 against provider.
 func (m *Matcher) Recall(provider Provider, target Track, limit int) ([]Candidate, error) {
+	return m.RecallWithOptions(provider, target, RecallOptions{Limit: limit})
+}
+
+// RecallWithOptions executes the 3-stage recall funnel with optional album
+// tracklist caching and result limit.
+func (m *Matcher) RecallWithOptions(provider Provider, target Track, opts RecallOptions) ([]Candidate, error) {
 	rawTitle := strings.TrimSpace(target.Title)
 	if rawTitle == "" || provider == nil {
 		return nil, nil
 	}
+	limit := opts.Limit
 	if limit <= 0 {
 		limit = m.Tables.Config.Recall.MaxMatchCandidates
 	}
@@ -137,44 +168,69 @@ func (m *Matcher) Recall(provider Provider, target Track, limit int) ([]Candidat
 		return sortAndCap(byID, limit), nil
 	}
 
-	// Stage 2: Album tracklist lookup.
+	// Stage 2: Album tracklist lookup (with optional cache across tracks on the same album).
 	if album != "" {
-		var albumQueries []string
+		artistKey := ""
 		if len(artistNames) > 0 {
-			albumQueries = append(albumQueries, album+" "+artistNames[0])
+			artistKey = m.NormMatchText(artistNames[0])
 		}
-		albumQueries = append(albumQueries, album)
-		targetAlbum := Album{Name: album, Artists: target.Artists, Year: target.Year}
-		var bestAlbum *Album
-		bestTier := 0
-		bestSim := 0.0
-		for _, aq := range albumQueries {
-			if !slices.Contains(albumQueries, aq) {
-				continue
+		cacheKey := m.NormMatchText(album) + "|" + artistKey
+		var cached CachedAlbum
+		hit := false
+		if opts.AlbumCache != nil {
+			cached, hit = opts.AlbumCache.GetAlbum(cacheKey)
+		}
+		if !hit {
+			var albumQueries []string
+			if len(artistNames) > 0 {
+				albumQueries = append(albumQueries, album+" "+artistNames[0])
 			}
-			albums, err := provider.SearchAlbums(aq)
-			if err != nil {
-				lastErr = err
-				continue
+			albumQueries = append(albumQueries, album)
+			targetAlbum := Album{Name: album, Artists: target.Artists, Year: target.Year}
+			var bestAlbum *Album
+			bestTier := 0
+			bestSim := 0.0
+			for _, aq := range albumQueries {
+				albums, err := provider.SearchAlbums(aq)
+				if err != nil {
+					lastErr = err
+					continue
+				}
+				succeeded = true
+				if cand, tier, sim := m.MatchAlbumScored(targetAlbum, albums); cand != nil && tier > bestTier {
+					bestAlbum, bestTier, bestSim = cand, tier, sim
+					if bestTier >= 3 {
+						break
+					}
+				}
 			}
+			if bestAlbum != nil {
+				if page, err := provider.GetAlbum(bestAlbum.ID); err == nil && page != nil && len(page.Tracks) > 0 {
+					sim := bestSim
+					if ok, s, _ := m.MatchAlbumNameSimilarity(album, page.Album.Name); ok {
+						sim = s
+					}
+					cached = CachedAlbum{
+						AlbumID:  bestAlbum.ID,
+						AlbumSim: sim,
+						Tier:     bestTier,
+						Tracks:   page.Tracks,
+					}
+				}
+			}
+			if opts.AlbumCache != nil {
+				opts.AlbumCache.PutAlbum(cacheKey, cached)
+			}
+		}
+		if len(cached.Tracks) > 0 {
 			succeeded = true
-			if cand, tier, sim := m.MatchAlbumScored(targetAlbum, albums); cand != nil && tier > bestTier {
-				bestAlbum, bestTier, bestSim = cand, tier, sim
-				if bestTier >= 3 {
-					break
-				}
+			if cached.Tier >= 2 {
+				merge(m.MatchFromAlbumTracks(tf, cached.Tracks, cached.AlbumSim, limit))
+			} else {
+				merge(m.rankCandidatesWithFP(tf, cached.Tracks, cached.AlbumSim, limit))
 			}
-		}
-		if bestAlbum != nil {
-			if page, err := provider.GetAlbum(bestAlbum.ID); err == nil && page != nil && len(page.Tracks) > 0 {
-				if bestTier >= 2 {
-					merge(m.MatchFromAlbumTracks(tf, page.Tracks, bestSim, limit))
-				} else {
-					merge(m.rankCandidatesWithFP(tf, page.Tracks, bestSim, limit))
-				}
-				if hasStrongPlayableMatch(byID) {
-					return sortAndCap(byID, limit), nil
-				}
+			if hasStrongPlayableMatch(byID) {
+				return sortAndCap(byID, limit), nil
 			}
 		}
 	}

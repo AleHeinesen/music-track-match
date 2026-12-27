@@ -228,6 +228,16 @@ func (m *Matcher) scoreRelaxedTitle(tf, cf Fingerprint, artistHit, albumHit, bot
 	return false, 0, 0
 }
 
+// MatchTrack returns the highest-confidence matching candidate for target, or
+// (Candidate{}, false) when no candidate passes all hard gates.
+func (m *Matcher) MatchTrack(target Track, candidates []Track) (Candidate, bool) {
+	ranked := m.RankCandidates(target, candidates, 1)
+	if len(ranked) == 0 {
+		return Candidate{}, false
+	}
+	return ranked[0], true
+}
+
 // RankCandidates scores, filters, and sorts candidates against target.
 func (m *Matcher) RankCandidates(target Track, candidates []Track, limit int) []Candidate {
 	if strings.TrimSpace(target.Title) == "" {

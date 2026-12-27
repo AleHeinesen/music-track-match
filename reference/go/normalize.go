@@ -489,6 +489,28 @@ func (m *Matcher) MatchArtistSets(a, b []string) (bool, float64) {
 	return true, float64(2*matched) / float64(len(blocksA)+len(blocksB))
 }
 
+// MatchSingleArtistName matches a standalone artist name (for artist bio or
+// discography lookup), supporting NFKC, Trad/Simp folding, kana <-> romaji,
+// and reversed name-word order while rejecting multi-artist collaborations.
+func (m *Matcher) MatchSingleArtistName(targetName, candName string) bool {
+	if len(splitArtistText(candName)) > 1 && len(splitArtistText(targetName)) == 1 {
+		return false
+	}
+	want := m.NormMatchText(targetName)
+	got := m.NormMatchText(candName)
+	if want == "" || got == "" {
+		return false
+	}
+	if m.artistBlockEqual(want, got) {
+		return true
+	}
+	dice, _, _ := m.tokenSetSimilarity(
+		m.SubstantiveTokens(StripBracketed(targetName)),
+		m.SubstantiveTokens(StripBracketed(candName)),
+	)
+	return dice >= m.Tables.Config.Artist.TokenSetDiceMin
+}
+
 // MatchAlbumNameSimilarity compares two album names while rejecting numeric
 // edition/volume conflicts (e.g. Vol.1 vs Vol.2).
 func (m *Matcher) MatchAlbumNameSimilarity(targetName, candName string) (bool, float64, int) {

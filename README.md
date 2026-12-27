@@ -51,11 +51,26 @@ music-track-match/
 3. Implement `BuildFingerprint`, `CompareFingerprints`, `MatchFromAlbumTracks`, `ExtractFallbackPhrases`, and the 3-stage `RecallEngine`.
 4. Run your implementation against every file in [`testdata/`](testdata/) — passing 100% of cases certifies conformance.
 
-## Running the Go Reference Implementation
+## Using the Go Reference Package
+
+[`reference/go`](reference/go/README.md) is a standalone, zero-config Go module with the canonical JSON tables embedded (verified byte-for-byte against `data/*.json` in CI):
+
+```bash
+go get github.com/AleHeinesen/music-track-match/reference/go@main
+```
+
+```go
+import trackmatch "github.com/AleHeinesen/music-track-match/reference/go"
+
+m := trackmatch.Default()
+best, ok := m.MatchTrack(target, candidates)
+```
+
+To run the conformance test suite locally:
 
 ```bash
 cd reference/go
-go test -v -race ./...
+go test -count=1 -v -race ./...
 ```
 
 ## Contributing New Edge Cases
