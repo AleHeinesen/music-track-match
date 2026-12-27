@@ -169,6 +169,21 @@ func (m *Matcher) CompareFingerprints(tf Fingerprint, c Track, verifiedAlbumSim 
 	}, true
 }
 
+// MatchTitleSimilarity scores whether two track titles refer to the same
+// recording under strict token-set / bracket-core similarity while enforcing
+// strict version qualifier compatibility.
+func (m *Matcher) MatchTitleSimilarity(targetTitle string, targetArtists []string, candTitle string, candArtists []string) (bool, float64, int) {
+	tf := m.BuildFingerprint(Track{Title: targetTitle, Artists: targetArtists})
+	cf := m.BuildFingerprint(Track{Title: candTitle, Artists: candArtists})
+	if len(tf.TitleTokens) == 0 || len(cf.TitleTokens) == 0 {
+		return false, 0, 0
+	}
+	if !qualifiersCompatible(tf.Qualifiers, cf.Qualifiers) {
+		return false, 0, 0
+	}
+	return m.scoreStrictTitle(tf, cf)
+}
+
 func (m *Matcher) scoreStrictTitle(tf, cf Fingerprint) (bool, float64, int) {
 	cfg := m.Tables.Config.Title
 	dice, containment, overlap := m.tokenSetSimilarity(tf.TitleTokens, cf.TitleTokens)
