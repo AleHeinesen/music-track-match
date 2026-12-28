@@ -1,189 +1,50 @@
-# Cross-Platform Music Track Matching Specification (v1.0)
+# Cross-platform recording matching
 
 English | [简体中文](SPEC.zh-CN.md)
 
-This document defines a **language-agnostic algorithm** for matching a target track from Platform A against candidates from Platform B without relying on shared universal identifiers (such as ISRC).
+Find the same recording among the results of another catalog. Different releases may contain the same recording. A bounded search cannot guarantee the global optimum. Ranking, automatic playback and playlist writes are separate decisions.
 
-All lookup tables and numeric thresholds referenced below are published as machine-readable JSON under [`data/`](data/), and every conforming implementation MUST pass all cases in [`testdata/`](testdata/).
+## 1. Inputs and outputs
 
----
+A track has a `title`, ordered `artists[]`, `album` and `durationMs`. Optional fields are `id`, `albumId`, `albumArtist`, `trackNo`, `disc`, `year`, `isrc`, `aliases[]`, `contentRating` and `unavailable`. Durations are milliseconds. Track and disc positions are one-based. Missing or nonpositive numbers are unknown. Require a candidate ID. Scope IDs to their provider for deduplication and readback. Albums have `id, name, artists, year, count`.
 
-## 1. Data Model
+`RankCandidates` and `MatchTrack` may return review-only results. `Score` includes title and album similarities, both coverage ratios, credit coverage, lead support, timing and its availability, aggregate value, margin to a competing recording, path and ambiguity. `Tier` identifies supporting fields. `Value` is an uncalibrated ranking score. Automatic use requires `Confident` plus playback verification. Use `SafeForWrite()` for playlist changes and metadata-based duplicate checks.
 
-### 1.1 Input Track
-```text
-Track {
-  id:          string   // platform-local unique identifier
-  title:       string   // raw track title
-  artists:     string[] // ordered credited artist names (may contain slash/comma-joined strings)
-  album:       string   // album name (empty if unknown or single without album)
-  durationMs:  int      // track length in milliseconds (0 if unknown)
-  trackNo:     int      // optional 1-based track index within album (0 if unknown)
-  year:        int      // optional release year (0 if unknown)
-  unavailable: bool     // true if unplayable / no copyright on this platform
-}
-```
+## 2. Normalization and conflicts
 
-### 1.2 Normalized Track Fingerprint (`TrackFingerprint`)
-Computed once for the target track and once per evaluated candidate:
-```text
-TrackFingerprint {
-  cleanTitle:  string      // title with leading "<Artist> - " prefix stripped
-  titleTokens: string[]    // substantive normalized tokens (Section 2)
-  titleCore:   string[]    // substantive tokens after stripping (...)/[...]/（...）/【...】
-  titleNums:   string[]    // sorted unique all-digit tokens extracted from titleTokens
-  qualifiers:  Set<string> // strict version tags (Section 2.4)
-  artists:     string[]    // raw artist strings
-  albumName:   string      // trimmed album name
-  durationMs:  int
-  trackNo:     int
-}
-```
+1. Apply Unicode NFKC, lowercase, Latin NFD accent removal and [CJK folding](data/cjk_fold.json). Split at punctuation and between East Asian scripts and Latin letters or digits. Compare kana to Hepburn and Kunrei variants using the [kana table](data/kana_romaji.json). Retain symbol-only titles for exact comparison. Limit titles to 2048 bytes and 128 tokens.
+2. Remove a dash-separated artist prefix only if the credits support it. Preserve the full cleaned title for retrieval. Parse [version labels](data/version_qualifiers.json) from annotations, dash suffixes and trailing tags. Keep ordinary words in titles like `Live and Let Die` and `Piano Man`. Separate live, instrumental, cover, mix, language, pitch, tempo and edit tags from title text. Preserve remixers, locations and dates as edition details. Exclude recognized tags and descriptors from title overlap.
+3. Reject differing strict tag sets, different ordered numerical identifiers, conflicting known edition details or content ratings and contradictory valid ISRCs. Normalize ISRCs by removing hyphens and uppercasing. Require two letters, three alphanumerics and seven digits. A one-sided remaster, venue or rating normally requires review. Compare volume, movement, disc and track numbers by role and order, accepting contextual zero padding, common Roman numerals and Chinese ordinals. Title and album helpers apply structural checks too.
+4. Keep structured credits and word boundaries. Extract `feat.` and `ft.` guests, drop unknown-artist placeholders and use split variants for slashes or ampersands only against multiple credits. Preserve band names such as `AC/DC`. Deduplicate up to 32 credits. Maximum-weight bipartite assignment maximizes matched count, preferring exact names, name inversion and kana transliteration in that order. Coverage equals twice the number of pairs divided by total credits. Both leading artists must be represented for lead support.
 
----
+## 3. Title and album comparison
 
-## 2. Text Normalization & Tokenization
+Use the [threshold tables](data/config_defaults.json). Match each position once, first exactly and then by kana equivalence. Weight each token by up to ten characters and multiply common descriptors and function words by 0.18. Each side's coverage is its matched weight divided by its total. Dice is the sum of both matched weights divided by the sum of both totals. Count adjacent pairs in order across multiple blocks. Use the shorter character length for equivalent tokens in the longest shared block.
 
-### 2.1 Character Folding (`normalizeInput`)
-1. Apply **Unicode NFKC** (normalizes halfwidth katakana, fullwidth ASCII, ligatures, Roman numerals, while preserving Japanese dakuten/handakuten).
-2. For non-ASCII Latin letters (`r > 0x7F` and Unicode script `Latin`), apply **NFD** and drop combining marks (`Mn`), e.g. `Édith -> edith`, `Björk -> bjork`.
-3. Fold fullwidth ASCII (`U+FF01..U+FF5E -> r - 0xFEE0`), lowercase via Unicode `ToLower`, and apply [`data/cjk_fold.json`](data/cjk_fold.json) (Traditional Chinese & Japanese Shinjitai -> Simplified Chinese).
+- Identical ordered bodies score 1. Compact spelling scores 0.98. Moving an intact phrase can score 0.96. An unordered exact bag with multiple tokens and no ordered adjacent pair fails. Compare one-sided bracket cores, subsets, reliable aliases and blocks on separate paths.
+- Relaxed comparison requires artist or independent album support and known durations within two seconds, or three with album support. Each side needs 24% coverage. A single word needs six characters and 50% on both sides. Multiple matches need at least one adjacent pair. Apply configured block thresholds, allowing a 40% block with two or more tokens and both artist and album support. Two adjacent pairs and Dice of 0.6 can combine shorter spans. Score `min(0.89, 0.48 + 0.32 × Dice + 0.09 × adjacentPairFraction)`, with the subset floor when either side is completely covered.
+- Apply structure, order and block checks to album names too. Discount generic compilations and albums repeating the title.
 
-### 2.2 Artist-Prefix Stripping (`stripArtistPrefix`)
-Some platforms prepend `"<Artist> - "` to track titles (e.g. `"林屿 - 微风"`).
-If the trimmed title contains `" - "`, `" — "`, or `" – "` and the normalized left side overlaps with any credited artist (while the right side is non-empty), replace the title with the trimmed right side.
+## 4. Ranking and decisions
 
-### 2.3 Script-Boundary Substantive Tokenization (`substantiveTokens`)
-1. Run `normalizeInput`.
-2. Classify each rune into `Digit`, `CJK` (Han / Hiragana / Katakana / Hangul / `ー`), `Latin` (other letters), or `None` (punctuation/whitespace).
-3. Emit contiguous tokens, splitting on `None` AND on script transitions between `CJK` and `Latin`/`Digit` (while keeping `Latin` + `Digit` together, e.g. `mp3`, `vol2`). Example: `"glow劇場版ver"` -> `["glow", "剧场版", "ver"]`.
-4. Left-to-right token normalization using [`data/version_qualifiers.json`](data/version_qualifiers.json):
-   - Collapse `multiWordPhrases` (e.g. `["off", "vocal"] -> "inst"`, `["less", "vocal"] -> "inst"`, `["backing", "track"] -> "inst"`, `["sped", "up"] -> "spedup"`).
-   - Drop `harmlessNoiseTags` (`remaster`, `remastered`, `explicit`, `clean`).
-   - Map `canonicalTags` (e.g. `"伴奏" -> "inst"`, `"カラオケ" -> "inst"`, `"歌ってみた" -> "cover"`).
-   - Peel trailing `cjkVersionSuffixes` when `len(tok) > len(suffix)` (e.g. `"微风伴奏版"` -> `["微风", "inst"]`).
+Use the shorter duration to calculate the symmetric tolerance. Both artist and album support allow the greater of eight seconds and 3%, one allows the greater of four seconds and 3%, capped at 20 seconds. A weak title-and-time match requires a strict title and a known gap of at most two seconds. Unknown timing adds no evidence.
 
-### 2.4 Strict Version Qualifiers (`extractQualifiers`)
-Collect all tokens belonging to `strictQualifiers` in [`data/version_qualifiers.json`](data/version_qualifiers.json):
-`inst`, `live`, `remix`, `dj`, `acoustic`, `demo`, `cover`, `lang_zh`, `lang_yue`, `lang_en`, `lang_ja`, `lang_ko`, `piano`, `guitar`, `spedup`, `slowed`, `pitched`, `female`, `male`.
+Start with `50 × title similarity + 30 × artist coverage`. Equal cleaned title and lead support add three each. An independent album adds seven times its similarity. Matching track position adds three, a position conflict subtracts seven, matching album artist adds two. Add one for matching years, subtract one for conflicting years. Known timing adds `max(0, 10 − gapSeconds)`. Matching valid ISRCs add 40 subject to version, duration and conflicting metadata checks.
 
-Two tracks are **qualifier-compatible** if and only if their qualifier sets are **exact set-equals**.
-- Original (`{}`) NEVER matches Instrumental (`{"inst"}`) or Cover (`{"cover"}`), even with identical artist, album, title, and duration.
-- Two different spellings of the same qualifier (e.g. `"Off Vocal"` and `"伴奏"`) both yield `{"inst"}` and ARE compatible.
+Confidence normally requires strong text, lead support, artist coverage of at least 0.8, compatible album positions and timing within 1% of the shorter duration clamped to two to five seconds. An independent album and equal known position can compensate for missing timing. An exact recording code can supply independent evidence. The localized-credit exception requires a single credit on each side in different scripts, an exact title of at least six characters, an exact independent album and a gap within one second. Inferred translations always require review. Writes additionally require matching recording codes or complete credits, title score at least 0.9 and known timing within two seconds.
 
-### 2.5 Kana <-> Romaji Equivalence
-Using [`data/kana_romaji.json`](data/kana_romaji.json), convert Katakana (`U+30A1..U+30F6`) to Hiragana (`- 0x60`), handle sokuon `っ` (doubles following consonant) and chōonpu `ー` (repeats trailing vowel), and generate both **Hepburn** and **Kunrei-shiki** variants.
-Two tokens `a, b` are equivalent (`tokensEquivalent`) if `a == b` or either is pure kana whose Hepburn/Kunrei romanization equals the other.
+Sort by confidence, score, known timing, availability, tier, smaller duration gap and ID. Group repeated releases of the leading recording. If two distinct confident recordings are separated by less than two points, mark the result ambiguous and abstain. Recompute decisions from original scores after each merge, before truncation.
 
----
+## 5. Albums and caches
 
-## 3. Similarity Primitives
+Filter album searches by name, artist and year. Recheck the detail ID, name, volume and track membership. Only strong artist-backed albums transfer album evidence. Infer a translation only from a verified complete tracklist with different title scripts, complete credit coverage, album similarity at least 0.9, known durations, one compatible track within five seconds, a gap at most two seconds and no position conflicts.
 
-### 3.1 Token-Set Similarity (`tokenSetSimilarity`)
-Character-weighted (rune count) unordered matching between token lists `A` and `B`:
-1. Greedily match exact tokens first (`weight = len(runes(tok))`).
-2. Greedily match remaining `kana <-> romaji` equivalent tokens (`weight = floor((len(a) + len(b)) / 2)`).
-3. Compute:
-   - `dice = min(1.0, 2 * overlapRunes / (weightA + weightB))`
-   - `containment = min(1.0, overlapRunes / min(weightA, weightB))`
+Map the full edition, credits and year to a target album ID. Reuse details separately by that ID. Scope caches by algorithm revision, provider, subprovider, account, language and input metadata as applicable. Separate identity from short-lived availability. Only cache complete, successful empty lookups briefly. Failure, cancellation, rate limiting, partial pages and exhausted budgets cannot establish absence.
 
-### 3.2 Plagiarism-Style Longest Common Contiguous Token Block (`longestCommonTokenBlock`)
-Dynamic programming over `(len(A), len(B))` finding the longest contiguous run of `tokensEquivalent` pairs. Returns `(blockTokens, blockRunes, minSideRunes)`.
+## 6. Retrieval and evaluation
 
-This solves **bilateral differing affixes** where neither side is a subset of the other (e.g. `"Midnight Breeze ~月光小夜曲~"` vs `"夜色爵士 Midnight Breeze"` both share the contiguous core block `["midnight", "breeze"]` of 14 runes).
+Start with confirmed identities and cached albums, then query the cleaned title plus lead artist. Adapt subsequent calls to results. Options include fuller credits, interior and edge windows of two to four words, two- or three-character Chinese fragments, album lookup, aliases, title only, original text and one optional extra page. A per-provider `Frequency` callback discounts common query terms. Pool by target ID, retaining the winning metadata and query. Stop early only for a confident match passing the scenario's verification. Failed quality checks allow retrieval to continue. Default to eight retrieval calls, with probes separately limited by the result limit. `Context` controls cancellation and `Reserve` leaves time for verification. Adapters handle in-flight cancellation, request sharing and backoff.
 
-### 3.3 Multi-Artist Set Matching (`matchArtistSets`)
-1. Split each artist string on delimiters `/ 、 , ， & ; ； + ×`.
-2. Normalize each artist block (`normMatchText`: `normalizeInput(stripBracketed(s))` keeping letters/digits/`ー`).
-3. Match unordered blocks across target and candidate: two blocks match if equal, kana↔romaji equivalent, or `tokenSetSimilarity(substantiveTokens(a), substantiveTokens(b)).dice >= 0.90` (handles reversed name order `"Tanaka Kenji"` <-> `"Kenji Tanaka"`).
-4. Return `(matched > 0, 2 * matched / (len(blocksA) + len(blocksB)))`.
+Run `go run ./cmd/evaluate -repeat 50` in `reference/go` using the [decision fixtures](testdata/recording_decisions.json). Raw recall uses the first occurrence of each returned ID. Evaluate fixed-pool rank and both automatic decisions separately. Timings exclude network I/O. For operational validation stratify anonymized data by provider direction, language, edition, artist credits and missing fields. Split tuning and validation by recording or album. Include absent recordings and allow multiple correct release IDs.
 
-### 3.4 Album Similarity (`matchAlbumNameSimilarity`)
-1. Extract `substantiveTokens` and `numericTokens` for both album names.
-2. **Hard gate**: if both have numeric tokens and they differ (`Vol.1` vs `Vol.2`), return `false`.
-3. Match if `dice >= 0.82`, OR bracket-stripped `coreDice >= 0.90`, OR (`containment >= 1.0 && dice >= 0.72 && overlap >= 4`).
-
----
-
-## 4. Unified Fingerprint Comparator (`CompareFingerprints`)
-
-Every candidate from every recall stage MUST pass `CompareFingerprints(targetFP, candidate, verifiedAlbumSim)`.
-
-### 4.1 Hard Rejection Gates
-1. **Qualifier Gate**: `qualifiersCompatible(tf.qualifiers, cf.qualifiers)` MUST be `true`.
-2. **Numeric Sequence Gate**: if both `tf.titleNums` and `cf.titleNums` are non-empty and not equal (e.g. `OST 01` vs `OST 08`), REJECT.
-3. **Duration Gate** (when both sides report `durationMs > 0`):
-   - `diff = abs(tf.durationMs - cf.durationMs)`
-   - Strict title match tolerance:
-     - `artistHit && albumHit`: `max(8s, 3% * targetDur)`
-     - `artistHit || albumHit`: `max(4s, 3% * targetDur)`
-     - neither (Tier 1): `2s`
-   - Relaxed title match tolerance (see 4.2):
-     - `albumHit`: `3s` (strictly required: both durations MUST be present)
-     - `artistHit` only: `2s` (strictly required: both durations MUST be present)
-
-### 4.2 Two-Path Title Scoring
-- **Path A (Strict)**:
-  1. `dice >= 0.85`, OR
-  2. bracket-stripped `coreDice >= 0.90` (scored as `max(dice, coreDice * 0.95)`), OR
-  3. `containment >= 1.0 && dice >= 0.72 && overlap >= 4`.
-- **Path B (Relaxed Subset / Plagiarism Core Block)** — ONLY evaluated if Path A failed AND `(artistHit || albumHit)` AND both durations are present within the tight tolerance above:
-  1. **Unconstrained subset containment**: `containment >= 1.0 && overlap >= 4` -> match (`score = max(dice, 0.78)`). Covers arbitrary prefix/suffix length, word order, and same-script additions (`"Midnight Breeze warm sunset"` <-> `"Midnight Breeze"`).
-  2. **Bilateral contiguous core block**: let `blockRatio = blockRunes / minSideRunes`:
-     - `artistHit && albumHit`: `blockRunes >= 4 && blockRatio >= 0.45`
-     - `albumHit` only (e.g. Kanji vs Romaji artist): `blockRunes >= 5 && blockRatio >= 0.45`
-     - `artistHit` only (singles / different album): `blockRunes >= 6 && blockRatio >= 0.50`
-
-### 4.3 Confidence Tier & Deterministic Ranking Order
-Assign tier:
-- **Tier 3**: `artistHit == true`
-- **Tier 2**: `albumHit == true` (covers Kanji-vs-Romaji artist differences)
-- **Tier 1**: strict title only (`!relaxedTitle && bothDur && diff <= 2s && titleRunes >= 4`)
-- Otherwise: REJECT.
-
-If `albumHit && tf.trackNo > 0 && cf.trackNo > 0 && tf.trackNo == cf.trackNo`, add `+0.05` bonus (capped at `1.0`) to `albumSim`.
-
-Rank candidates in strict lexicographic order (higher wins):
-1. `tier` (3 > 2 > 1)
-2. `playable` (`!unavailable` > `unavailable`)
-3. `albumHit` (`true` > `false`, so **Artist + Album + Title** always beats Artist + Title alone, and always beats a Cover with 100% title match)
-4. `artistRatio` (descending)
-5. `albumSim` (descending)
-6. `titleSim` (descending)
-7. `diff` (ascending — smallest duration error wins)
-
----
-
-## 5. Same-Album Matching & Pure-Translation Fallback (`MatchFromAlbumTracks`)
-
-Given a verified matching album's tracklist:
-1. **Pass 1**: Evaluate every track with `CompareFingerprints(tf, track, verifiedAlbumSim)`. If any track matches, return ranked matches.
-2. **Pass 2 (Pure-Translation Unique-Duration Fallback)**: Only if Pass 1 found nothing AND `tf.durationMs > 0` AND the album match itself was verified by artist or release year (`albumTier >= 2`):
-   - Filter tracks passing BOTH the **Qualifier Gate** (`qualifiersCompatible`) AND **Numeric Gate** (`!titleNumbersConflict`).
-   - Count how many surviving tracks fall within `+/- 5s` of `tf.durationMs`.
-   - Accept ONLY when:
-     - **Exactly 1** track falls within `+/- 5s` (zero ambiguity), AND
-     - Its `diff <= 2s`, AND
-     - If both target and candidate have `trackNo > 0`, `tf.trackNo == cand.trackNo`.
-
----
-
-## 6. Three-Stage Probability-Ordered Early-Stopping Recall Funnel
-
-Because platforms do not accept structured fingerprint queries, recall proceeds in descending probability order and stops immediately once a **playable Tier-2 or Tier-3 match** is found:
-
-1. **Stage 1 — Fast Path (~90% hits in 1 call)**:
-   - Query `cleanTitle + " " + artists[0]` (and `cleanTitle + " " + artists[0..2]` if multi-artist).
-   - Evaluate via `CompareFingerprints`; early-stop if a playable Tier-2/3 hit is found.
-2. **Stage 2 — Cached Album Tracklist Lookup**:
-   - Only if `albumName != ""` and provider supports album lookup.
-   - Search albums with `albumName + " " + artists[0]` (cached per `(albumName, primaryArtist)` so all other tracks on that album require 0 extra requests).
-   - Fetch album tracklist and run `MatchFromAlbumTracks` (if `albumTier >= 2`) or Pass-1-only `CompareFingerprints` (if `albumTier == 1`).
-   - Early-stop if a playable Tier-2/3 hit is found.
-3. **Stage 3 — Format-Agnostic Fallback Phrases**:
-   - Extract up to 4 unique phrases (`>= 3` alphanumeric/CJK runes, excluding `cleanTitle`) via `ExtractFallbackPhrases`:
-     1. Bracket-stripped core (`stripBracketed`).
-     2. Contiguous script runs (Latin vs CJK), splitting mixed-script titles cleanly without hardcoding delimiters (`"Midnight Breeze ~月光小夜曲~"`, `"Midnight Breeze 午后微风"`, `"午后微风 Midnight Breeze"` -> `"Midnight Breeze"` + CJK phrase).
-     3. First-2-word and last-2-word edge phrases for titles with `>= 3` whitespace-separated words (`"Midnight Breeze warm sunset"` / `"warm sunset Midnight Breeze"` -> `"Midnight Breeze"` + `"warm sunset"`).
-   - Query `cleanTitle + " " + albumName`, each `phrase + " " + artists[0]`, bare `cleanTitle`, and `rawTitle`.
-   - Every candidate MUST still pass `CompareFingerprints`.
+Optional `groups` labels break down results by catalog direction, script, missing metadata or edition. Cases can appear in multiple groups and count once overall. `fixedWrongAmongReturned` includes review-only candidates and absent recordings. Automatic playback and playlist errors are calculated separately. Empty denominators yield null.

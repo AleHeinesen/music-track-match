@@ -1,12 +1,18 @@
 package trackmatch
 
 import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // CachedAlbum holds the Stage-2 album tracklist lookup result for reuse across
 // tracks belonging to the same album.
 type CachedAlbum struct {
+	Album    Album
 	AlbumID  string
 	AlbumSim float64
 	Tier     int
@@ -14,7 +20,7 @@ type CachedAlbum struct {
 }
 
 // AlbumCache optionally caches Stage-2 album lookups (keyed by normalized
-// album name + primary artist) so subsequent tracks from the same album incur
+// full edition + artist credits + year) so subsequent tracks from the same album incur
 // zero extra provider requests.
 type AlbumCache interface {
 	GetAlbum(key string) (CachedAlbum, bool)
@@ -27,15 +33,19 @@ type RecallOptions struct {
 	Limit int
 	// AlbumCache optionally caches Stage-2 album tracklist lookups across calls.
 	AlbumCache AlbumCache
-}
-
-func hasStrongPlayableMatch(byID map[string]Candidate) bool {
-	for _, rc := range byID {
-		if rc.Score.Tier >= 2 && rc.Score.Playable {
-			return true
-		}
-	}
-	return false
+	Context    context.Context
+	MaxCalls   int
+	// Verify can reject a high-confidence recording and resume retrieval.
+	Verify func(Candidate) (bool, error)
+	// Frequency returns the fraction of catalog entries containing a token.
+	Frequency func(string) float64
+	Observe   func(RecallStats)
+	// Catalog permits unavailable records for identity-only operations.
+	Catalog bool
+	// ReturnAlternatives includes weak candidates for manual inspection when verification fails.
+	ReturnAlternatives bool
+	// Reserve leaves time at the end of a deadline for playback verification.
+	Reserve time.Duration
 }
 
 // MatchAlbumScored selects the highest-confidence matching album candidate.
@@ -47,6 +57,7 @@ func (m *Matcher) MatchAlbumScored(target Album, candidates []Album) (*Album, in
 	bestTier := 0
 	bestArtistRatio := 0.0
 	bestNameSim := 0.0
+	bestYear := false
 	for i := range candidates {
 		c := candidates[i]
 		if c.ID == "" {
@@ -56,15 +67,11 @@ func (m *Matcher) MatchAlbumScored(target Album, candidates []Album) (*Album, in
 		if !nameOK {
 			continue
 		}
-		artistHit := len(target.Artists) == 0
-		artistRatio := 0.0
-		if !artistHit {
-			artistHit, artistRatio = m.MatchArtistSets(target.Artists, c.Artists)
-		}
+		artistHit, artistRatio := m.MatchArtistSets(target.Artists, c.Artists)
 		yearHit := target.Year > 0 && c.Year > 0 && target.Year == c.Year
 		tier := 0
 		switch {
-		case artistHit:
+		case artistHit && artistRatio >= .8:
 			tier = 3
 		case yearHit:
 			tier = 2
@@ -76,8 +83,9 @@ func (m *Matcher) MatchAlbumScored(target Album, candidates []Album) (*Album, in
 		better := best == nil ||
 			tier > bestTier ||
 			(tier == bestTier && artistRatio > bestArtistRatio) ||
-			(tier == bestTier && artistRatio == bestArtistRatio && nameSim > bestNameSim)
+			(tier == bestTier && artistRatio == bestArtistRatio && (nameSim > bestNameSim || nameSim == bestNameSim && yearHit && !bestYear))
 		if better {
+			bestYear = yearHit
 			cp := c
 			best, bestTier, bestArtistRatio, bestNameSim = &cp, tier, artistRatio, nameSim
 		}
@@ -85,179 +93,397 @@ func (m *Matcher) MatchAlbumScored(target Album, candidates []Album) (*Album, in
 	return best, bestTier, bestNameSim
 }
 
-// Recall executes the 3-stage probability-ordered early-stopping recall funnel
-// defined in SPEC.md Section 6 against provider.
+// Recall searches a provider using the default retrieval budget and confidence rules.
 func (m *Matcher) Recall(provider Provider, target Track, limit int) ([]Candidate, error) {
 	return m.RecallWithOptions(provider, target, RecallOptions{Limit: limit})
 }
 
-// RecallWithOptions executes the 3-stage recall funnel with optional album
-// tracklist caching and result limit.
-func (m *Matcher) RecallWithOptions(provider Provider, target Track, opts RecallOptions) ([]Candidate, error) {
-	rawTitle := strings.TrimSpace(target.Title)
-	if rawTitle == "" || provider == nil {
-		return nil, nil
-	}
-	limit := opts.Limit
-	if limit <= 0 {
-		limit = m.Tables.Config.Recall.MaxMatchCandidates
-	}
-	tf := m.BuildFingerprint(target)
-	title := tf.CleanTitle
-	var artistNames []string
-	for _, a := range target.Artists {
-		if n := strings.TrimSpace(a); n != "" {
-			artistNames = append(artistNames, n)
-		}
-	}
-	album := tf.AlbumName
+// PageProvider supplies a provider-specific cursor for one optional next page.
+type PageProvider interface {
+	SearchTrackPage(query string, offset int) ([]Track, int, error)
+}
 
-	seenQuery := map[string]bool{}
-	uniqueQueries := func(raw []string) []string {
-		var out []string
-		for _, q := range raw {
-			q = strings.TrimSpace(q)
-			if q != "" && !seenQuery[q] {
-				seenQuery[q] = true
-				out = append(out, q)
-			}
-		}
-		return out
-	}
+var ErrUnsupported = errors.New("unsupported search")
+var ErrRateLimited = errors.New("rate limited")
 
-	var lastErr error
-	succeeded := false
-	byID := map[string]Candidate{}
-	merge := func(cands []Candidate) {
-		for _, rc := range cands {
-			prev, exists := byID[rc.Track.ID]
-			if !exists || rc.Score.BetterThan(prev.Score) {
-				byID[rc.Track.ID] = rc
-			}
-		}
-	}
-	runTrackQueries := func(queries []string) bool {
-		for _, q := range queries {
-			tracks, err := provider.SearchTracks(q)
-			if err != nil {
-				lastErr = err
-				continue
-			}
-			succeeded = true
-			merge(m.rankCandidatesWithFP(tf, tracks, 0, limit))
-			if hasStrongPlayableMatch(byID) {
-				return true
-			}
-		}
+type RecallStats struct {
+	Calls, Candidates, Verified int
+	Failures, Unsupported       int
+	RateLimited                 bool
+	Cached, BudgetExhausted     bool
+	Elapsed                     time.Duration
+	Path                        string
+}
+
+type retrieval struct {
+	m        *Matcher
+	p        Provider
+	opts     RecallOptions
+	fp       Fingerprint
+	ctx      context.Context
+	stats    RecallStats
+	pool     map[string]Candidate
+	seen     map[string]bool
+	rejected map[string]bool
+	err      error
+	next     int
+	first    string
+}
+
+func (r *retrieval) permit() bool {
+	if r.ctx.Err() != nil || errors.Is(r.err, ErrRateLimited) {
 		return false
 	}
-
-	// Stage 1: Highest-probability fast path (full clean title + artist).
-	var stage1 []string
-	if len(artistNames) > 0 {
-		stage1 = append(stage1, title+" "+artistNames[0])
-		if len(artistNames) > 1 {
-			stage1 = append(stage1, title+" "+strings.Join(artistNames[:min(3, len(artistNames))], " "))
+	if deadline, ok := r.ctx.Deadline(); ok && time.Until(deadline) <= r.opts.Reserve {
+		r.stats.BudgetExhausted = true
+		return false
+	}
+	if r.stats.Calls >= r.opts.MaxCalls {
+		r.stats.BudgetExhausted = true
+		return false
+	}
+	r.stats.Calls++
+	return true
+}
+func (r *retrieval) failed(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, ErrUnsupported) {
+		r.stats.Unsupported++
+		return true
+	}
+	r.stats.Failures++
+	if !r.stats.RateLimited {
+		r.err = err
+	}
+	if errors.Is(err, ErrRateLimited) {
+		r.stats.RateLimited = true
+	}
+	return true
+}
+func (r *retrieval) merge(rows map[string]Candidate, query string) {
+	for _, v := range rows {
+		v.Query = query
+		id := v.Track.ID
+		if prev, ok := r.pool[id]; !ok || v.Score.BetterThan(prev.Score) {
+			// Write eligibility may change when a later result fills in metadata.
+			// A rejected stream for this ID does not need another network probe.
+			if r.opts.Catalog && r.rejected[id] && !sameMetadata(prev.Track, v.Track) {
+				delete(r.rejected, id)
+			}
+			r.pool[id] = v
 		}
-	} else if album != "" {
-		stage1 = append(stage1, title+" "+album)
+	}
+	r.stats.Candidates = len(r.pool)
+}
+
+// Decide on the pooled order before truncating or probing playback.
+func (r *retrieval) pick(final bool) []Candidate {
+	if len(r.pool) == 0 || r.ctx.Err() != nil {
+		return nil
+	}
+	ranked := sortAndCap(r.pool, 0)
+	if r.opts.Verify == nil {
+		if !final && (!ranked[0].Score.Confident || !ranked[0].Score.Playable && !r.opts.Catalog) {
+			return nil
+		}
+		return ranked[:min(len(ranked), r.opts.Limit)]
+	}
+	for _, v := range ranked {
+		if r.ctx.Err() != nil || r.stats.Verified >= r.opts.Limit || r.stats.RateLimited {
+			break
+		}
+		if !v.Score.Confident || r.rejected[v.Track.ID] {
+			continue
+		}
+		r.stats.Verified++
+		ok, err := r.opts.Verify(v)
+		if !r.failed(err) && ok {
+			return []Candidate{v}
+		}
+		r.rejected[v.Track.ID] = true
+	}
+	if final && r.opts.ReturnAlternatives {
+		var out []Candidate
+		for _, v := range ranked {
+			if !v.Score.Confident && !r.rejected[v.Track.ID] {
+				out = append(out, v)
+				if len(out) >= r.opts.Limit {
+					break
+				}
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	return nil
+}
+
+func (r *retrieval) tracks(q string, offset int) []Candidate {
+	q = strings.Join(strings.Fields(q), " ")
+	if q == "" || r.seen[strings.ToLower(q)] && offset == 0 || !r.permit() {
+		return nil
+	}
+	r.seen[strings.ToLower(q)] = true
+	var rows []Track
+	var err error
+	var next int
+	if page, ok := r.p.(PageProvider); ok {
+		rows, next, err = page.SearchTrackPage(q, offset)
 	} else {
-		stage1 = append(stage1, title)
+		rows, err = r.p.SearchTracks(q)
 	}
-	if runTrackQueries(uniqueQueries(stage1)) {
-		return sortAndCap(byID, limit), nil
+	if r.failed(err) || r.ctx.Err() != nil {
+		return nil
 	}
+	hits := r.m.scoreRows(r.fp, rows, 0)
+	if next > 0 && offset == 0 && r.first == "" && (len(hits) > 0 || len(rows) > 0 && r.stats.Calls == 1) {
+		r.first = q
+		r.next = next
+	}
+	r.merge(hits, q)
+	return r.pick(false)
+}
 
-	// Stage 2: Album tracklist lookup (with optional cache across tracks on the same album).
-	if album != "" {
-		artistKey := ""
-		if len(artistNames) > 0 {
-			artistKey = m.NormMatchText(artistNames[0])
+func (r *retrieval) album(target Album, key string, warm bool) []Candidate {
+	var cached CachedAlbum
+	cache := r.opts.AlbumCache
+	if warm {
+		if cache == nil {
+			return nil
 		}
-		cacheKey := m.NormMatchText(album) + "|" + artistKey
-		var cached CachedAlbum
-		hit := false
-		if opts.AlbumCache != nil {
-			cached, hit = opts.AlbumCache.GetAlbum(cacheKey)
+		v, ok := cache.GetAlbum(key)
+		if !ok || v.AlbumID == "" || v.AlbumID != v.Album.ID || len(v.Tracks) == 0 {
+			return nil
 		}
-		if !hit {
-			var albumQueries []string
-			if len(artistNames) > 0 {
-				albumQueries = append(albumQueries, album+" "+artistNames[0])
+		_, tier, sim := r.m.MatchAlbumScored(target, []Album{v.Album})
+		if tier < 2 {
+			return nil
+		}
+		cached = v
+		cached.Tier = tier
+		cached.AlbumSim = sim
+		r.stats.Cached = true
+	} else {
+		if r.stats.Cached {
+			return nil
+		}
+		queries := []string{target.Name}
+		if len(target.Artists) > 0 {
+			queries = append([]string{target.Name + " " + target.Artists[0]}, queries...)
+		}
+		var albums []Album
+		var best *Album
+		var tier int
+		var sim float64
+		for _, q := range queries {
+			if !r.permit() {
+				return nil
 			}
-			albumQueries = append(albumQueries, album)
-			targetAlbum := Album{Name: album, Artists: target.Artists, Year: target.Year}
-			var bestAlbum *Album
-			bestTier := 0
-			bestSim := 0.0
-			for _, aq := range albumQueries {
-				albums, err := provider.SearchAlbums(aq)
-				if err != nil {
-					lastErr = err
-					continue
-				}
-				succeeded = true
-				if cand, tier, sim := m.MatchAlbumScored(targetAlbum, albums); cand != nil && tier > bestTier {
-					bestAlbum, bestTier, bestSim = cand, tier, sim
-					if bestTier >= 3 {
-						break
-					}
-				}
+			found, err := r.p.SearchAlbums(q)
+			if errors.Is(err, ErrUnsupported) {
+				r.failed(err)
+				r.stats.Calls--
+				return nil
 			}
-			if bestAlbum != nil {
-				if page, err := provider.GetAlbum(bestAlbum.ID); err == nil && page != nil && len(page.Tracks) > 0 {
-					sim := bestSim
-					if ok, s, _ := m.MatchAlbumNameSimilarity(album, page.Album.Name); ok {
-						sim = s
-					}
-					cached = CachedAlbum{
-						AlbumID:  bestAlbum.ID,
-						AlbumSim: sim,
-						Tier:     bestTier,
-						Tracks:   page.Tracks,
-					}
-				}
+			if r.failed(err) {
+				continue
 			}
-			if opts.AlbumCache != nil {
-				opts.AlbumCache.PutAlbum(cacheKey, cached)
+			albums = append(albums, found...)
+			best, tier, sim = r.m.MatchAlbumScored(target, albums)
+			if tier == 3 && sim >= .95 {
+				break
 			}
 		}
-		if len(cached.Tracks) > 0 {
-			succeeded = true
-			if cached.Tier >= 2 {
-				merge(m.MatchFromAlbumTracks(tf, cached.Tracks, cached.AlbumSim, limit))
-			} else {
-				merge(m.rankCandidatesWithFP(tf, cached.Tracks, cached.AlbumSim, limit))
-			}
-			if hasStrongPlayableMatch(byID) {
-				return sortAndCap(byID, limit), nil
-			}
+		if best == nil || tier < 2 || !r.permit() {
+			return nil
+		}
+		page, err := r.p.GetAlbum(best.ID)
+		if r.failed(err) || page == nil || len(page.Tracks) == 0 || r.ctx.Err() != nil {
+			return nil
+		}
+		detail := page.Album
+		if detail.ID != "" && detail.ID != best.ID {
+			return nil
+		}
+		detail.ID = best.ID
+		if detail.Name == "" {
+			detail.Name = best.Name
+		}
+		if len(detail.Artists) == 0 {
+			detail.Artists = best.Artists
+		}
+		if detail.Year == 0 {
+			detail.Year = best.Year
+		}
+		detail.Count = max(detail.Count, best.Count)
+		_, tier, sim = r.m.MatchAlbumScored(target, []Album{detail})
+		if tier < 2 {
+			return nil
+		}
+		cached = CachedAlbum{Album: detail, AlbumID: detail.ID, AlbumSim: sim, Tier: tier, Tracks: page.Tracks}
+		if cache != nil && tier == 3 && len(page.Tracks) >= detail.Count {
+			cache.PutAlbum(key, cached)
 		}
 	}
+	// Never transfer album evidence across conflicting IDs or editions.
+	var rows []Track
+	for _, t := range cached.Tracks {
+		if t.AlbumID != "" && t.AlbumID != cached.AlbumID {
+			continue
+		}
+		if t.Album != "" && t.Album != cached.Album.Name {
+			if ok, _, _ := r.m.MatchAlbumNameSimilarity(cached.Album.Name, t.Album); !ok {
+				continue
+			}
+		}
+		rows = append(rows, t)
+	}
+	sim := cached.AlbumSim
+	if cached.Tier < 3 {
+		sim = 0
+	}
+	hits := r.m.scoreRows(r.fp, rows, sim)
+	if len(hits) == 0 && cached.Tier == 3 && cached.Album.Count > 0 && len(rows) == cached.Album.Count {
+		hits = map[string]Candidate{}
+		for _, v := range r.m.translatedTrack(r.fp, rows, sim) {
+			hits[v.Track.ID] = v
+		}
+	}
+	r.merge(hits, "album")
+	return r.pick(false)
+}
 
-	// Stage 3: Format-agnostic fallback phrases.
-	var stage3 []string
-	if album != "" {
-		stage3 = append(stage3, title+" "+album)
+// RecallWithOptions ranks cached, artist, album, phrase and page results in
+// one pool. The call budget bounds remote work even for adversarial titles.
+func (m *Matcher) RecallWithOptions(p Provider, t Track, opts RecallOptions) (result []Candidate, err error) {
+	if p == nil || strings.TrimSpace(t.Title) == "" {
+		return nil, nil
 	}
-	if len(artistNames) > 0 {
-		for _, phrase := range m.ExtractFallbackPhrases(title) {
-			stage3 = append(stage3, phrase+" "+artistNames[0])
+	if opts.Context == nil {
+		opts.Context = context.Background()
+	}
+	if opts.MaxCalls <= 0 {
+		opts.MaxCalls = max(1, m.Tables.Config.Recall.MaxProviderCalls)
+	}
+	if opts.Limit <= 0 {
+		opts.Limit = max(1, m.Tables.Config.Recall.MaxMatchCandidates)
+	}
+	r := retrieval{p: p, m: m, fp: m.BuildFingerprint(t), ctx: opts.Context, opts: opts, pool: map[string]Candidate{}, seen: map[string]bool{}, rejected: map[string]bool{}}
+	if len(r.fp.TitleTokens) == 0 {
+		return nil, nil
+	}
+	if opts.Observe != nil {
+		start := time.Now()
+		defer func() {
+			r.stats.Elapsed = time.Since(start)
+			if len(result) > 0 {
+				r.stats.Path = result[0].Score.Path
+			}
+			opts.Observe(r.stats)
+		}()
+	}
+	if err := r.ctx.Err(); err != nil {
+		return nil, err
+	}
+	title := r.fp.CleanTitle
+	var artists []string
+	for _, a := range t.Artists {
+		if s := strings.TrimSpace(a); !unknownCredit(m.NormMatchText(s)) {
+			artists = append(artists, s)
 		}
 	}
-	stage3 = append(stage3, title)
-	if rawTitle != title {
-		stage3 = append(stage3, rawTitle)
+	lead := ""
+	if len(artists) > 0 {
+		lead = artists[0]
 	}
-	if runTrackQueries(uniqueQueries(stage3)) {
-		return sortAndCap(byID, limit), nil
+	album := Album{Name: r.fp.AlbumName, Artists: artists, Year: t.Year}
+	if t.AlbumArtist != "" {
+		album.Artists = []string{t.AlbumArtist}
 	}
-
-	if len(byID) > 0 {
-		return sortAndCap(byID, limit), nil
+	keys := slices.Clone(album.Artists)
+	for i, v := range keys {
+		keys[i] = m.NormalizeInput(v)
 	}
-	if !succeeded && lastErr != nil {
-		return nil, lastErr
+	slices.Sort(keys)
+	key := m.NormalizeInput(album.Name) + "\x00" + strings.Join(keys, "\x00") + "\x00" + strconv.Itoa(t.Year)
+	if album.Name != "" {
+		if out := r.album(album, key, true); out != nil {
+			return out, nil
+		}
 	}
-	return nil, nil
+	first := title + " " + lead
+	if lead == "" {
+		first = title + " " + album.Name
+	}
+	if out := r.tracks(first, 0); out != nil {
+		return out, nil
+	}
+	if len(artists) > 1 {
+		if out := r.tracks(title+" "+strings.Join(artists[:min(len(artists), 3)], " "), 0); out != nil {
+			return out, nil
+		}
+	}
+	// A failed quality probe on a relevant first page is a reason to page.
+	if r.next > 0 && (len(r.rejected) > 0 || len(r.pool) > 0 && r.opts.Verify == nil) {
+		if out := r.tracks(r.first, r.next); out != nil {
+			return out, nil
+		}
+		r.next = 0
+	}
+	phrases := m.rankPhrases(title, opts.Frequency)
+	if len(phrases) > 0 && len(strings.Fields(title)) >= 3 && !translated(title, "") && len(r.pool) == 0 {
+		if out := r.tracks(phrases[0]+" "+lead, 0); out != nil {
+			return out, nil
+		}
+	}
+	if album.Name != "" {
+		if out := r.album(album, key, false); out != nil {
+			return out, nil
+		}
+	}
+	queries := []string{}
+	if len(r.rejected) > 0 || len(phrases) == 0 {
+		queries = append(queries, title)
+	}
+	for _, a := range t.Aliases[:min(2, len(t.Aliases))] {
+		if strings.TrimSpace(a) != "" {
+			queries = append(queries, a+" "+lead)
+		}
+	}
+	for _, q := range phrases {
+		queries = append(queries, q+" "+lead)
+	}
+	queries = append(queries, title)
+	if album.Name != "" {
+		queries = append(queries, title+" "+album.Name)
+	}
+	queries = append(queries, t.Title)
+	for i, q := range queries {
+		if i == 0 && r.next > 0 && len(r.pool) > 0 {
+			if out := r.tracks(r.first, r.next); out != nil {
+				return out, nil
+			}
+		}
+		if out := r.tracks(q, 0); out != nil {
+			return out, nil
+		}
+	}
+	if err := r.ctx.Err(); err != nil {
+		return nil, err
+	}
+	if r.next > 0 && len(r.pool) == 0 {
+		if out := r.tracks(r.first, r.next); out != nil {
+			return out, nil
+		}
+	}
+	if err := r.ctx.Err(); err != nil {
+		return nil, err
+	}
+	if out := r.pick(true); out != nil {
+		return out, nil
+	}
+	return nil, r.err
 }

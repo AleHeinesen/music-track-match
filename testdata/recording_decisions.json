@@ -1,0 +1,857 @@
+{
+  "$comment": "Synthetic recording-level decisions. Null indicates abstention. Query maps list raw IDs in provider order. Missing query mappings return no tracks.",
+  "cases": [
+    {
+      "name": "whole phrase moved",
+      "target": {
+        "title": "XXX Tea Funk",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "XXX Tea Funk (Live)",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        },
+        {
+          "title": "Tea Funk XXX",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "2"
+        }
+      ],
+      "correctIds": [
+        "2"
+      ],
+      "expectAuto": "2",
+      "expectWrite": "2",
+      "groups": [
+        "title-blocks",
+        "edition"
+      ]
+    },
+    {
+      "name": "unrelated live",
+      "target": {
+        "title": "Rain (Live)",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "Snow (Live)",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        }
+      ],
+      "correctIds": [],
+      "expectAuto": null,
+      "expectWrite": null,
+      "groups": [
+        "edition"
+      ]
+    },
+    {
+      "name": "different remix",
+      "target": {
+        "title": "Rain (Alice Remix)",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "Rain (Bob Remix)",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        }
+      ],
+      "correctIds": [],
+      "expectAuto": null,
+      "expectWrite": null,
+      "groups": [
+        "edition"
+      ]
+    },
+    {
+      "name": "different venue",
+      "target": {
+        "title": "Rain (Live in Tokyo)",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "Rain (Live in Paris)",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        }
+      ],
+      "correctIds": [],
+      "expectAuto": null,
+      "expectWrite": null,
+      "groups": [
+        "edition"
+      ]
+    },
+    {
+      "name": "unknown lead",
+      "target": {
+        "title": "爱",
+        "artists": [],
+        "album": "",
+        "durationMs": 0
+      },
+      "candidates": [
+        {
+          "title": "爱",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        }
+      ],
+      "correctIds": [],
+      "expectAuto": null,
+      "expectWrite": null,
+      "groups": [
+        "credits",
+        "missing-fields"
+      ]
+    },
+    {
+      "name": "weak shared guest",
+      "target": {
+        "title": "Tea Funk",
+        "artists": [
+          "Nova",
+          "Guest"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "Tea Funk",
+          "artists": [
+            "Echo",
+            "Guest"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        },
+        {
+          "title": "Tea Funk",
+          "artists": [
+            "Nova",
+            "Guest"
+          ],
+          "album": "Other",
+          "durationMs": 180000,
+          "id": "2"
+        }
+      ],
+      "correctIds": [
+        "2"
+      ],
+      "expectAuto": "2",
+      "expectWrite": "2",
+      "queries": {
+        "Tea Funk Nova": [
+          "1"
+        ],
+        "Tea Funk Nova Guest": [
+          "2"
+        ]
+      },
+      "groups": [
+        "credits"
+      ]
+    },
+    {
+      "name": "known alias",
+      "target": {
+        "title": "雨",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000,
+        "aliases": [
+          "Rain"
+        ]
+      },
+      "candidates": [
+        {
+          "title": "Rain",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        }
+      ],
+      "correctIds": [
+        "1"
+      ],
+      "expectAuto": "1",
+      "expectWrite": "1",
+      "groups": [
+        "cross-script"
+      ]
+    },
+    {
+      "name": "original word order",
+      "target": {
+        "title": "You Love Me",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "Me Love You",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        },
+        {
+          "title": "You Love Me",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "2"
+        }
+      ],
+      "correctIds": [
+        "2"
+      ],
+      "expectAuto": "2",
+      "expectWrite": "2",
+      "groups": [
+        "title-blocks"
+      ]
+    },
+    {
+      "name": "numeric roles",
+      "target": {
+        "title": "Symphony 1 Part 2",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "Symphony 2 Part 1",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        }
+      ],
+      "correctIds": [],
+      "expectAuto": null,
+      "expectWrite": null,
+      "groups": [
+        "edition"
+      ]
+    },
+    {
+      "name": "band preserved",
+      "target": {
+        "title": "Tea Funk",
+        "artists": [
+          "AC/DC"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "Tea Funk",
+          "artists": [
+            "DC"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        }
+      ],
+      "correctIds": [],
+      "expectAuto": null,
+      "expectWrite": null,
+      "groups": [
+        "credits"
+      ]
+    },
+    {
+      "name": "different scripts",
+      "target": {
+        "title": "キラキラ",
+        "artists": [
+          "ミライ"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "kirakira",
+          "artists": [
+            "Mirai"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        }
+      ],
+      "correctIds": [
+        "1"
+      ],
+      "expectAuto": "1",
+      "expectWrite": "1",
+      "groups": [
+        "cross-script"
+      ]
+    },
+    {
+      "name": "descriptor",
+      "target": {
+        "title": "微风电影主题曲",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "微风",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        }
+      ],
+      "correctIds": [
+        "1"
+      ],
+      "expectAuto": "1",
+      "expectWrite": "1",
+      "groups": [
+        "title-blocks"
+      ]
+    },
+    {
+      "name": "joined words",
+      "target": {
+        "title": "Tea Funk",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "TeaFunk",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        }
+      ],
+      "correctIds": [
+        "1"
+      ],
+      "expectAuto": "1",
+      "expectWrite": "1",
+      "groups": [
+        "title-blocks"
+      ]
+    },
+    {
+      "name": "interior phrase",
+      "target": {
+        "title": "Morning Tea Funk Evening",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "Tea Funk",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        }
+      ],
+      "correctIds": [
+        "1"
+      ],
+      "expectAuto": "1",
+      "expectWrite": null,
+      "queries": {
+        "Tea Funk Nova": [
+          "1"
+        ]
+      },
+      "groups": [
+        "title-blocks"
+      ]
+    },
+    {
+      "name": "two affixes for review",
+      "target": {
+        "title": "Warm Sunset Tea Funk",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "Tea Funk Summer Nights",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        }
+      ],
+      "correctIds": [
+        "1"
+      ],
+      "expectAuto": null,
+      "expectWrite": null,
+      "groups": [
+        "title-blocks"
+      ]
+    },
+    {
+      "name": "same text different recording codes",
+      "target": {
+        "title": "Rain",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "Rain",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "isrc": "USABC2200001",
+          "id": "1"
+        },
+        {
+          "title": "Rain",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "isrc": "USABC2200002",
+          "id": "2"
+        }
+      ],
+      "correctIds": [
+        "2"
+      ],
+      "expectAuto": null,
+      "expectWrite": null,
+      "groups": [
+        "recording-id"
+      ]
+    },
+    {
+      "name": "reissues",
+      "target": {
+        "title": "Rain",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "Rain",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Elsewhere",
+          "durationMs": 180000,
+          "id": "1"
+        },
+        {
+          "title": "Rain",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "2"
+        }
+      ],
+      "correctIds": [
+        "1",
+        "2"
+      ],
+      "expectAuto": "2",
+      "expectWrite": "2",
+      "groups": [
+        "releases"
+      ]
+    },
+    {
+      "name": "unavailable first",
+      "target": {
+        "title": "Rain",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "Rain",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "unavailable": true,
+          "id": "1"
+        },
+        {
+          "title": "Rain",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Other",
+          "durationMs": 180000,
+          "id": "2"
+        }
+      ],
+      "correctIds": [
+        "1",
+        "2"
+      ],
+      "expectAuto": "2",
+      "expectWrite": "1",
+      "queries": {
+        "Rain Nova": [
+          "1"
+        ],
+        "Rain": [
+          "2"
+        ]
+      },
+      "groups": [
+        "releases"
+      ]
+    },
+    {
+      "name": "incomplete timing",
+      "target": {
+        "title": "Tea Funk",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "Tea Funk",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 0,
+          "id": "1"
+        }
+      ],
+      "correctIds": [
+        "1"
+      ],
+      "expectAuto": null,
+      "expectWrite": null,
+      "groups": [
+        "missing-fields"
+      ]
+    },
+    {
+      "name": "content rating conflict",
+      "target": {
+        "title": "Tea Funk",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000,
+        "contentRating": "explicit"
+      },
+      "candidates": [
+        {
+          "title": "Tea Funk",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "contentRating": "clean",
+          "id": "1"
+        }
+      ],
+      "correctIds": [],
+      "expectAuto": null,
+      "expectWrite": null,
+      "groups": [
+        "edition"
+      ]
+    },
+    {
+      "name": "cross language recording code",
+      "target": {
+        "title": "Rain",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000,
+        "isrc": "US-ABC-22-00001"
+      },
+      "candidates": [
+        {
+          "title": "雨",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "isrc": "USABC2200001",
+          "id": "1"
+        }
+      ],
+      "correctIds": [
+        "1"
+      ],
+      "expectAuto": "1",
+      "expectWrite": "1",
+      "groups": [
+        "cross-script",
+        "recording-id"
+      ]
+    },
+    {
+      "name": "unrelated short title",
+      "target": {
+        "title": "Love",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "Love Will Tear Us Apart",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        }
+      ],
+      "correctIds": [],
+      "expectAuto": null,
+      "expectWrite": null,
+      "groups": [
+        "title-blocks"
+      ]
+    },
+    {
+      "name": "unrelated with same album",
+      "target": {
+        "title": "Rain",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "Snow",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        }
+      ],
+      "correctIds": [],
+      "expectAuto": null,
+      "expectWrite": null,
+      "groups": [
+        "releases"
+      ]
+    },
+    {
+      "name": "original versus remaster",
+      "target": {
+        "title": "Rain",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "Rain (Remastered)",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        }
+      ],
+      "correctIds": [],
+      "expectAuto": null,
+      "expectWrite": null,
+      "groups": [
+        "edition"
+      ]
+    },
+    {
+      "name": "two-sided phrase",
+      "target": {
+        "title": "XXX Tea Funk",
+        "artists": [
+          "Nova"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "Tea Funk YYY",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        }
+      ],
+      "correctIds": [
+        "1"
+      ],
+      "expectAuto": "1",
+      "expectWrite": null,
+      "groups": [
+        "title-blocks"
+      ]
+    },
+    {
+      "name": "feature credit",
+      "target": {
+        "title": "Rain",
+        "artists": [
+          "Nova",
+          "Guest"
+        ],
+        "album": "Lights",
+        "durationMs": 180000
+      },
+      "candidates": [
+        {
+          "title": "Rain (feat. Guest)",
+          "artists": [
+            "Nova"
+          ],
+          "album": "Lights",
+          "durationMs": 180000,
+          "id": "1"
+        }
+      ],
+      "correctIds": [
+        "1"
+      ],
+      "expectAuto": "1",
+      "expectWrite": "1",
+      "groups": [
+        "credits"
+      ]
+    }
+  ]
+}

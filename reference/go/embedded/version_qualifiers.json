@@ -1,9 +1,7 @@
 {
   "harmlessNoiseTags": [
     "remaster",
-    "remastered",
-    "explicit",
-    "clean"
+    "remastered"
   ],
   "canonicalTags": {
     "ft": "feat",
@@ -78,8 +76,8 @@
     "加速版": "spedup",
     "spedup": "spedup",
     "nightcore": "spedup",
-    "降调": "slowed",
-    "降调版": "slowed",
+    "降调": "pitchdown",
+    "降调版": "pitchdown",
     "慢速": "slowed",
     "慢速版": "slowed",
     "slowed": "slowed",
@@ -88,7 +86,19 @@
     "女声版": "female",
     "女生版": "female",
     "男声版": "male",
-    "男生版": "male"
+    "男生版": "male",
+    "sloweddown": "slowed",
+    "变调版": "pitchchange",
+    "重录版": "rerecorded",
+    "重录": "rerecorded",
+    "剪辑版": "edit",
+    "现场录音": "live",
+    "remixed": "remix",
+    "remix版": "remix",
+    "电台版": "radioedit",
+    "加长版": "extended",
+    "extended": "extended",
+    "remake": "rerecorded"
   },
   "multiWordPhrases": [
     {
@@ -181,6 +191,69 @@
         "版"
       ],
       "canonical": "dj"
+    },
+    {
+      "tokens": [
+        "radio",
+        "edit"
+      ],
+      "canonical": "radioedit"
+    },
+    {
+      "tokens": [
+        "radio",
+        "version"
+      ],
+      "canonical": "radioedit"
+    },
+    {
+      "tokens": [
+        "extended",
+        "mix"
+      ],
+      "canonical": "extended"
+    },
+    {
+      "tokens": [
+        "tv",
+        "size"
+      ],
+      "canonical": "tvsize"
+    },
+    {
+      "tokens": [
+        "re",
+        "recorded"
+      ],
+      "canonical": "rerecorded"
+    },
+    {
+      "tokens": [
+        "re",
+        "recording"
+      ],
+      "canonical": "rerecorded"
+    },
+    {
+      "tokens": [
+        "slowed",
+        "down"
+      ],
+      "canonical": "slowed"
+    },
+    {
+      "tokens": [
+        "pitch",
+        "down"
+      ],
+      "canonical": "pitchdown"
+    },
+    {
+      "tokens": [
+        "pitch",
+        "up"
+      ],
+      "canonical": "pitched"
     }
   ],
   "strictQualifiers": [
@@ -202,7 +275,17 @@
     "slowed",
     "pitched",
     "female",
-    "male"
+    "male",
+    "pitchdown",
+    "pitchchange",
+    "rerecorded",
+    "edit",
+    "radioedit",
+    "extended",
+    "tvsize",
+    "studio",
+    "mashup",
+    "reprise"
   ],
   "cjkVersionSuffixes": [
     "原版伴奏",
@@ -245,6 +328,11 @@
     "女声版",
     "女生版",
     "男声版",
-    "男生版"
+    "男生版",
+    "重录版",
+    "剪辑版",
+    "变调版",
+    "电台版",
+    "加长版"
   ]
 }

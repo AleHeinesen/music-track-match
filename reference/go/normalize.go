@@ -22,6 +22,16 @@ func (m *Matcher) foldRune(r rune) rune {
 // NormalizeInput applies Unicode NFKC, strips combining diacritics on Latin
 // letters, folds fullwidth ASCII/case, and maps Trad/Shinjitai CJK to Simplified.
 func (m *Matcher) NormalizeInput(s string) string {
+	ascii := true
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 128 {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return strings.ToLower(s)
+	}
 	s = norm.NFKC.String(s)
 	var b strings.Builder
 	b.Grow(len(s))
@@ -41,6 +51,9 @@ func (m *Matcher) NormalizeInput(s string) string {
 
 // StripBracketed removes text enclosed in (...), [...], （...）, or 【...】.
 func StripBracketed(s string) string {
+	if !strings.ContainsAny(s, "()[]（）【】") {
+		return s
+	}
 	var b strings.Builder
 	b.Grow(len(s))
 	depth := 0
@@ -89,26 +102,37 @@ func splitArtistText(s string) []string {
 	})
 }
 
-func (m *Matcher) artistBlocks(artists []string) []string {
-	var out []string
-	for _, a := range artists {
-		for _, part := range splitArtistText(a) {
-			if n := m.NormMatchText(part); n != "" && !slices.Contains(out, n) {
-				out = append(out, n)
+// Match whole artist names before interpreting a slash or ampersand as a
+// separator. A fragment of a credited band cannot be a prefix by itself.
+func (m *Matcher) creditedPrefix(left string, want []credit) bool {
+	parts := splitArtistText(left)
+	if len(parts) == 0 || len(parts) > 32 {
+		return false
+	}
+	for len(parts) > 0 {
+		end := len(parts)
+		for ; end > 0; end-- {
+			name := m.NormMatchText(strings.Join(parts[:end], ""))
+			if slices.ContainsFunc(want, func(c credit) bool { return c.name == name }) {
+				break
 			}
 		}
+		if end == 0 {
+			return false
+		}
+		parts = parts[end:]
 	}
-	return out
+	return true
 }
 
 // StripArtistPrefix removes a leading "<Artist> - " prefix when the left side
 // matches any credited artist.
 func (m *Matcher) StripArtistPrefix(title string, artists []string) string {
 	trimmed := strings.TrimSpace(title)
-	if trimmed == "" || len(artists) == 0 {
+	if trimmed == "" || len(artists) == 0 || !strings.ContainsAny(trimmed, "-–—") {
 		return trimmed
 	}
-	want := m.artistBlocks(artists)
+	want := m.credits(artists, false)
 	if len(want) == 0 {
 		return trimmed
 	}
@@ -121,10 +145,8 @@ func (m *Matcher) StripArtistPrefix(title string, artists []string) string {
 		if m.NormMatchText(right) == "" {
 			continue
 		}
-		for _, lb := range m.artistBlocks([]string{left}) {
-			if slices.Contains(want, lb) {
-				return right
-			}
+		if m.creditedPrefix(left, want) {
+			return right
 		}
 	}
 	return trimmed
@@ -253,7 +275,7 @@ func tokenOverlapWeight(a, b string) int {
 	if a == b {
 		return len([]rune(a))
 	}
-	return (len([]rune(a)) + len([]rune(b))) / 2
+	return min(len([]rune(a)), len([]rune(b)))
 }
 
 type tokenScript int
@@ -282,7 +304,10 @@ func runeScript(r rune) tokenScript {
 // collapses multi-word version phrases, drops harmless noise tags, canonicalizes
 // version tags, and peels CJK version suffixes.
 func (m *Matcher) SubstantiveTokens(s string) []string {
-	s = m.NormalizeInput(s)
+	return m.normalizedTokens(m.NormalizeInput(s))
+}
+
+func (m *Matcher) normalizedTokens(s string) []string {
 	var raw []string
 	var cur strings.Builder
 	curScript := scriptNone
@@ -308,11 +333,11 @@ func (m *Matcher) SubstantiveTokens(s string) []string {
 	}
 	flush()
 
-	var out []string
+	out := make([]string, 0, len(raw))
 	for i := 0; i < len(raw); i++ {
 		// Match multi-word canonical phrases first.
 		matchedPhrase := false
-		for _, p := range m.Tables.MultiWordPhrases {
+		for _, p := range m.phrases[raw[i]] {
 			n := len(p.Tokens)
 			if n > 0 && i+n <= len(raw) && slices.Equal(raw[i:i+n], p.Tokens) {
 				out = append(out, p.Canonical)
@@ -325,11 +350,15 @@ func (m *Matcher) SubstantiveTokens(s string) []string {
 			continue
 		}
 		tok := raw[i]
-		if m.Tables.HarmlessNoise[tok] {
+		if len(raw) > 1 && m.Tables.HarmlessNoise[tok] {
 			continue
 		}
 		if canon, ok := m.Tables.CanonicalTags[tok]; ok {
 			out = append(out, canon)
+			continue
+		}
+		if tok[len(tok)-1] < 128 {
+			out = append(out, tok)
 			continue
 		}
 		peeled := false
@@ -348,19 +377,6 @@ func (m *Matcher) SubstantiveTokens(s string) []string {
 	return out
 }
 
-func (m *Matcher) extractQualifiers(tokens []string) map[string]bool {
-	var out map[string]bool
-	for _, tok := range tokens {
-		if m.Tables.StrictQualifiers[tok] {
-			if out == nil {
-				out = map[string]bool{}
-			}
-			out[tok] = true
-		}
-	}
-	return out
-}
-
 func qualifiersCompatible(a, b map[string]bool) bool {
 	if len(a) != len(b) {
 		return false
@@ -371,28 +387,6 @@ func qualifiersCompatible(a, b map[string]bool) bool {
 		}
 	}
 	return true
-}
-
-func numericTokens(tokens []string) []string {
-	var out []string
-	for _, tok := range tokens {
-		allDigits := len(tok) > 0
-		for _, r := range tok {
-			if !unicode.IsDigit(r) {
-				allDigits = false
-				break
-			}
-		}
-		if allDigits && !slices.Contains(out, tok) {
-			out = append(out, tok)
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
-func titleNumbersConflict(a, b []string) bool {
-	return len(a) > 0 && len(b) > 0 && !slices.Equal(a, b)
 }
 
 func (m *Matcher) tokenSetSimilarity(a, b []string) (dice, containment float64, overlapRunes int) {
@@ -456,39 +450,6 @@ func (m *Matcher) artistBlockEqual(a, b string) bool {
 	return false
 }
 
-// MatchArtistSets compares two multi-artist credit lists as unordered sets.
-func (m *Matcher) MatchArtistSets(a, b []string) (bool, float64) {
-	blocksA := m.artistBlocks(a)
-	blocksB := m.artistBlocks(b)
-	if len(blocksA) == 0 || len(blocksB) == 0 {
-		return false, 0
-	}
-	matched := 0
-	usedB := make([]bool, len(blocksB))
-	for _, ba := range blocksA {
-		toksA := m.SubstantiveTokens(ba)
-		for j, bb := range blocksB {
-			if usedB[j] {
-				continue
-			}
-			if m.artistBlockEqual(ba, bb) {
-				usedB[j] = true
-				matched++
-				break
-			}
-			if dice, _, _ := m.tokenSetSimilarity(toksA, m.SubstantiveTokens(bb)); dice >= m.Tables.Config.Artist.TokenSetDiceMin {
-				usedB[j] = true
-				matched++
-				break
-			}
-		}
-	}
-	if matched == 0 {
-		return false, 0
-	}
-	return true, float64(2*matched) / float64(len(blocksA)+len(blocksB))
-}
-
 // MatchSingleArtistName matches a standalone artist name (for artist bio or
 // discography lookup), supporting NFKC, Trad/Simp folding, kana <-> romaji,
 // and reversed name-word order while rejecting multi-artist collaborations.
@@ -509,34 +470,4 @@ func (m *Matcher) MatchSingleArtistName(targetName, candName string) bool {
 		m.SubstantiveTokens(StripBracketed(candName)),
 	)
 	return dice >= m.Tables.Config.Artist.TokenSetDiceMin
-}
-
-// MatchAlbumNameSimilarity compares two album names while rejecting numeric
-// edition/volume conflicts (e.g. Vol.1 vs Vol.2).
-func (m *Matcher) MatchAlbumNameSimilarity(targetName, candName string) (bool, float64, int) {
-	tFull := m.SubstantiveTokens(targetName)
-	cFull := m.SubstantiveTokens(candName)
-	if len(tFull) == 0 || len(cFull) == 0 {
-		return false, 0, 0
-	}
-	if titleNumbersConflict(numericTokens(tFull), numericTokens(cFull)) {
-		return false, 0, 0
-	}
-	cfg := m.Tables.Config.Album
-	dice, containment, overlap := m.tokenSetSimilarity(tFull, cFull)
-	if dice >= cfg.StrictDiceMin {
-		return true, dice, overlap
-	}
-	tCore := m.SubstantiveTokens(StripBracketed(targetName))
-	cCore := m.SubstantiveTokens(StripBracketed(candName))
-	if len(tCore) > 0 && len(cCore) > 0 {
-		coreDice, _, coreOverlap := m.tokenSetSimilarity(tCore, cCore)
-		if coreDice >= cfg.BracketCoreDiceMin {
-			return true, max(dice, coreDice*m.Tables.Config.Title.BracketCoreScoreScale), coreOverlap
-		}
-	}
-	if containment >= 1.0 && dice >= cfg.StrictSubsetDiceMin && overlap >= cfg.StrictSubsetMinOverlapRunes {
-		return true, dice, overlap
-	}
-	return false, 0, 0
 }

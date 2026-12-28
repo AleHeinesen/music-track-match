@@ -70,6 +70,7 @@ type Config struct {
 		AlbumPureTranslationMax             float64 `json:"albumPureTranslationMax"`
 	} `json:"durationSeconds"`
 	Recall struct {
+		MaxProviderCalls       int `json:"maxProviderCalls"`
 		MaxMatchCandidates     int `json:"maxMatchCandidates"`
 		MaxFallbackPhrases     int `json:"maxFallbackPhrases"`
 		MinFallbackPhraseRunes int `json:"minFallbackPhraseRunes"`
@@ -181,10 +182,18 @@ func readJSONFromFS(fsys fs.FS, name string, dst any) error {
 // Matcher executes all specification algorithms using a loaded Tables instance.
 // A Matcher is safe for concurrent use by multiple goroutines once constructed.
 type Matcher struct {
-	Tables *Tables
+	Tables  *Tables
+	phrases map[string][]MultiWordPhrase
 }
 
 // NewMatcher constructs a Matcher backed by custom tables.
 func NewMatcher(tables *Tables) *Matcher {
-	return &Matcher{Tables: tables}
+	m := &Matcher{Tables: tables, phrases: map[string][]MultiWordPhrase{}}
+	for _, p := range tables.MultiWordPhrases {
+		if len(p.Tokens) > 0 {
+			w := p.Tokens[0]
+			m.phrases[w] = append(m.phrases[w], p)
+		}
+	}
+	return m
 }

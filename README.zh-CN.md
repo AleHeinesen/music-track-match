@@ -2,83 +2,102 @@
 
 [English](README.md) | 简体中文
 
-一套**编程语言无关的跨平台歌曲搜索匹配算法规范、可移植 JSON 词表与跨语言黄金测试用例集**，专为中日英混合曲库设计（适用于无通用 ISRC 编号的多音乐平台跨源对齐场景）。
+用歌曲元数据在另一个音乐平台寻找同一版录音。可以直接对已有候选排序，也可以限定时间和请求次数，边搜索边比较。离线匹配只需 JSON 元数据，无需音频文件或账号。在线搜索由接入方提供平台接口。
 
-## 解决什么问题
+[Go 接入指南](reference/go/README.md) · [匹配规则](SPEC.zh-CN.md) · [JSON 词表](data/) · [测试样例](testdata/) · [MIT 许可](LICENSE)
 
-多数音乐平台接口不返回通用 `ISRC` 录音码，同一首歌在不同平台的命名差异极大：
+## 怎样判断是不是同一版录音？
 
-- 任意分隔符或无分隔符的前后缀副标题（`Midnight Breeze ~月光小夜曲~`、`Midnight Breeze 午后微风`、`午后微风 Midnight Breeze`、`Midnight Breeze warm sunset`、`warm sunset Midnight Breeze`）
-- 双边各自带不同前后缀（`Midnight Breeze ~月光小夜曲~` vs `夜色爵士 Midnight Breeze`）
-- 同专辑下不同语言的纯译名（`星海序曲` vs `Starlight Overture`）
-- 繁体中文 / 日文新字体 vs 简体中文（`夢の櫻樂` vs `梦の樱乐`）
-- 日文假名 vs 罗马音（`ミライ` vs `Mirai`、`キラキラ` vs `kirakira`）
-- **同艺人 + 同专辑 + 同歌名 + 同秒时长**的版本陷阱（原唱 vs `Instrumental` / `Off Vocal` / `カラオケ` / `伴奏` / `Cover` / `翻唱`）
+同一版录音可能收录在多张专辑里。现场版、翻唱或混音版也可能与录音室版同名、同歌手，甚至时长相同。程序先核对录音身份，接入方再从合适的版本里选择音质。
 
-本规范不依赖脆弱的符号正则补丁，而是由三部分组成：
+| 目标歌名 | 候选歌名 | 歌手、专辑和时长一致时的判断 |
+| --- | --- | --- |
+| `XXX Tea Funk` | `Tea Funk XXX` | 可以匹配。完整词组发生移位，原词序完全一致的候选仍然优先。 |
+| `Warm Sunset Tea Funk` | `Tea Funk Summer Nights` | 只供复核。共同的 `Tea Funk` 在两侧标题中占比都偏低。 |
+| `微风电影主题曲` | `微风` | 识别“电影主题曲”这段描述后，比较歌名正文。 |
+| `Rain (Live)` | `Snow (Live)` | 拒绝。共同的现场版标签不计入歌名相似度。 |
+| `Rain (Alice Remix)` | `Rain (Bob Remix)` | 拒绝。两侧标明的混音师不同。 |
 
-1. **标准化歌曲身份指纹（`TrackFingerprint`）**：为每首歌一次性抽取清洗后的标题词集、括号核心词、独立序号、严格版本限定词、无序多艺人集合、专辑与时长。
-2. **统一硬闸门 + 论文查重核心块比对器（`CompareFingerprints`）**：
-   - 硬拒绝闸门：**原唱与 Inst/Cover/Live/Remix/钢琴版/语种版绝不互串**、序号冲突（`OST 01` ≠ `OST 08`）直接否决、自适应时长硬校验；
-   - 论文查重式最长公共连续词块匹配 + 「歌名 + 多艺人 + 专辑 + 时长」联合排序（防止标题 100% 相同的翻唱截胡原版）。
-3. **按命中概率排序的三跳早停召回漏斗**：
-   - **Stage 1（快路径，覆盖约 90%，1 次请求即停）**：`完整歌名 + 艺人`；
-   - **Stage 2（专辑曲目表反查，按专辑缓存复用）**：定位目标平台同一张专辑并拉出整张曲目表（含严格的纯译名唯一时长兜底）；
-   - **Stage 3（格式无关短语补搜）**：不写死任何符号，按语种文字块（拉丁 vs 中日韩）与多词首尾短语（前 2 词 / 后 2 词）补搜，结果全部过同一套指纹校验器。
+匹配器按字段分别比较。歌名和专辑名看连续词块、词序，以及重合部分在**两边各占多少**。歌手按一对一配对，同时核对专辑版次、时长、碟号和曲序。假名与罗马音、繁简异体字、合作署名、可信别名和有效的 ISRC 录音码也会参与判断。时长缺失时保留未知状态，“未知专辑”等占位名称不加分。
 
-## 仓库结构
+## 用 Go 试一遍
 
-```text
-music-track-match/
-├── SPEC.md                          # 完整语言无关算法规范（英文）
-├── SPEC.zh-CN.md                    # 完整语言无关算法规范（简体中文）
-├── data/                            # 机器可读 JSON 词表与默认阈值（任意语言直接加载）
-│   ├── cjk_fold.json                # 繁体/日文新字体 -> 简体归一表（289 条）
-│   ├── kana_romaji.json             # 假名 -> [赫本式, 训令式] 罗马音表（122 条）
-│   ├── version_qualifiers.json      # 版本限定词、多词短语、中文后缀、无害噪声词
-│   └── config_defaults.json         # 全部默认阈值与时长容差
-├── testdata/                        # 跨语言黄金测试用例集（JSON）
-│   ├── track_match_cases.json       # 核心匹配、双边前后缀、Inst/Cover 隔离、编号冲突等
-│   ├── album_match_cases.json       # 同专辑反查、纯译名唯一时长兜底、卷号冲突等
-│   ├── fallback_phrase_cases.json   # 无符号语种块与首尾短语提取用例
-│   └── recall_funnel_cases.json     # 端到端三跳早停召回场景
-└── reference/
-    └── go/                          # 独立 Go 参考实现（直接加载 data/ 并校验全部 testdata/）
-```
+在 Go 项目中安装[参考实现](reference/go/go.mod)。模块已经内置词表。
 
-## 如何在任意语言中使用
-
-1. 阅读 [SPEC.zh-CN.md](SPEC.zh-CN.md)（或 [SPEC.md](SPEC.md)）；
-2. 在你的语言（TypeScript / Python / Rust / Swift / Kotlin / Dart / Go 等）里直接读取 [`data/`](data/) 下的 4 个 JSON 文件；
-3. 按规范实现 `BuildFingerprint`、`CompareFingerprints`、`MatchFromAlbumTracks`、`ExtractFallbackPhrases` 和三跳 `RecallEngine`；
-4. 用 [`testdata/`](testdata/) 中的全部 JSON 用例跑一遍验收，100% 通过即符合规范。
-
-## 直接引入 Go 参考包
-
-[`reference/go`](reference/go/README.md) 是一个独立、零配置的标准 Go module（内置嵌入 `data/*.json` 词表，并由 CI 校验与根目录 `data/*.json` 逐字节一致）：
-
-```bash
+```sh
 go get github.com/AleHeinesen/music-track-match/reference/go@main
 ```
 
 ```go
-import trackmatch "github.com/AleHeinesen/music-track-match/reference/go"
+package main
 
-m := trackmatch.Default()
-best, ok := m.MatchTrack(target, candidates)
+import (
+	"fmt"
+
+	trackmatch "github.com/AleHeinesen/music-track-match/reference/go"
+)
+
+func main() {
+	target := trackmatch.Track{
+		Title: "XXX Tea Funk", Artists: []string{"Nova"},
+		Album: "Lights", DurationMs: 180000,
+	}
+	live, moved := target, target
+	live.ID, live.Title = "live", "XXX Tea Funk (Live)"
+	moved.ID, moved.Title = "studio", "Tea Funk XXX"
+
+	best, ok := trackmatch.Default().MatchTrack(target, []trackmatch.Track{live, moved})
+	if !ok {
+		return
+	}
+	fmt.Printf("%s title=%.2f confident=%t write=%t\n",
+		best.Track.ID, best.Score.TitleSim, best.Score.Confident, best.Score.SafeForWrite())
+}
 ```
 
-本地运行全量一致性测试：
+运行结果
 
-```bash
+```text
+studio title=0.96 confident=true write=true
+```
+
+## 如何使用返回结果
+
+| 场景 | 接口 | 使用方法 |
+| --- | --- | --- |
+| 展示备选歌曲 | `RankCandidates` 或 `MatchTrack` | 返回的候选可能仍需复核。可查看评分中的 `Path`、`CoverageTarget`、`CoverageCandidate`、`Margin` 和 `Ambiguous`。 |
+| 自动换源播放 | `Score.Confident` 加平台音质核验 | 确认候选有可播音质。核验失败且找不到合适替代时保留原曲。 |
+| 加入歌单或按元数据查重 | `Score.SafeForWrite()` | 用入选的目标平台 ID 提交并回读。不同平台的 ID 不能直接互认。 |
+
+`Score.Value` 用于排序，`TitleSim` 表示歌名相似度。两者都不能解读为匹配成功的概率。即使只请求第一名，匹配器也会先比较不同录音之间的差距，标记无法可靠区分的结果。
+
+## 怎样减少搜索请求？
+
+实现 `Provider` 接口，调用 [`RecallWithOptions`](reference/go/README.md)。默认最多进行 **8 次检索**。传入验证函数时，默认最多核验 **3 个候选**。一次平台接口调用可能包含多个 HTTP 请求。
+
+1. 优先复用已核验的专辑曲目表。缓存未命中时，先搜完整清洗歌名和主艺人。
+2. 每次查询后，按目标平台 ID 合并候选并重新排序。高置信候选通过核验后即可结束。
+3. 证据不足时，按结果补搜完整署名、别名、专辑、纯歌名或短语。例如 `Morning Tea Funk Evening` 可以抽出中间的 `Tea Funk` 搜索。通过 `Frequency` 传入该平台的词频，可以降低常见词的检索优先级。
+4. 音质核验失败后，继续检查同一录音的其他发行或补搜。`PageProvider` 支持追加一页。平台请求应绑定同一个上下文，让取消信号传到正在进行的网络请求。
+
+排序范围限于平台在预算内返回的候选。字段定义、评分细节、缓存键和判定条件见[匹配规范](SPEC.zh-CN.md)。
+
+## 复现离线评估
+
+在仓库根目录执行以下命令。
+
+```sh
 cd reference/go
-go test -count=1 -v -race ./...
+go vet ./...
+go test -count=1 -race ./...
+go run ./cmd/evaluate -repeat 50
+go test -run '^$' -bench '^BenchmarkMixedCatalogPage$' -benchmem -count=5 .
 ```
 
-## 欢迎贡献边界案例
+[26 个合成样例](testdata/recording_decisions.json)中，16 个有对应录音，10 个没有。固定候选集里，16 个可匹配样例中有 15 个把正确录音排在第一位。全部 26 个样例中，模拟自动播放接受 13 个，模拟歌单写入接受 11 个，两者均未误接收。18 个有排序结果的样例中，有 3 个首位不正确，其中 2 个在目标平台没有对应录音。这 3 个结果都只供复核。
 
-如果遇到新的跨平台匹配边界场景，欢迎提 Issue / PR，将脱敏/虚构后的用例补充进 [`testdata/track_match_cases.json`](testdata/track_match_cases.json)。
+这些结果用于回归测试。`-repeat` 只增加计时次数。性能基准每批比较 50 个混合候选，仅测本地排序。评估线上准确率和速度还需要按平台方向采集有标注的样本并测量网络耗时。
 
-## 开源协议
+## 移植与贡献
 
-[MIT](LICENSE)
+移植到其他语言时，可对照[算法规范](SPEC.zh-CN.md)、[归一化词表和阈值](data/)以及[跨语言测试数据](testdata/)。遇到新的边界情况，欢迎补充合成或脱敏用例。目标平台没有对应录音时将 `correctIds` 设为空数组。同一录音有多个发行时可列出多个正确 ID。可用 `groups` 标记缺失字段、多人署名等场景，分别查看统计结果。

@@ -34,6 +34,7 @@
     "albumPureTranslationMax": 2
   },
   "recall": {
+    "maxProviderCalls": 8,
     "maxMatchCandidates": 3,
     "maxFallbackPhrases": 4,
     "minFallbackPhraseRunes": 3

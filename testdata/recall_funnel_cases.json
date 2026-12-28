@@ -1,9 +1,9 @@
 {
-  "$comment": "End-to-end 3-stage probability-ordered early-stopping recall funnel scenarios using purely synthetic fixtures.",
+  "$comment": "Bounded retrieval and early stopping with synthetic catalog results.",
   "cases": [
     {
       "name": "stage1_fast_path_stops_immediately",
-      "description": "When Stage 1 full-title + artist search returns a playable Tier-3 match, Stages 2 and 3 must NOT run.",
+      "description": "A playable, high-confidence result on the first title and artist query needs no additional calls.",
       "target": {
         "title": "微风",
         "artists": ["林屿"],
@@ -22,7 +22,7 @@
     },
     {
       "name": "stage2_album_lookup_resolves_subtitled_track",
-      "description": "Stage 1 returns unrelated tracks ranked by the CJK subtitle; Stage 2 locates City Lights Vol.2 album and resolves Midnight Breeze cleanly.",
+      "description": "After an unrelated subtitle search, the City Lights Vol.2 tracklist resolves Midnight Breeze.",
       "target": {
         "title": "Midnight Breeze ~月光小夜曲~",
         "artists": ["azure.quartet"],
@@ -53,7 +53,7 @@
     },
     {
       "name": "stage3_edge_phrase_resolves_albumless_same_script_prefix",
-      "description": "Single with no album and same-script English prefix misses Stage 1, skips Stage 2, and resolves via Stage 3 edge-phrase fallback.",
+      "description": "A single without an album misses on the full title and resolves via a shorter phrase.",
       "target": {
         "title": "warm sunset Midnight Breeze",
         "artists": ["azure.quartet"],

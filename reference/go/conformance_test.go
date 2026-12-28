@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	trackmatch "github.com/AleHeinesen/music-track-match/reference/go"
+	"github.com/AleHeinesen/music-track-match/reference/go/internal/replay"
 )
 
 func matchers(t *testing.T) []struct {
@@ -315,5 +316,26 @@ func TestMatchSingleArtistName(t *testing.T) {
 	}
 	if m.MatchSingleArtistName("林屿", "林屿 / 苏晴") {
 		t.Fatal("expected single artist not to match multi-artist collaboration")
+	}
+}
+
+func TestRecordingDecisionFixtures(t *testing.T) {
+	var suite replay.Suite
+	loadFixture(t, "recording_decisions.json", &suite)
+	if len(suite.Cases) == 0 {
+		t.Fatal("empty decisions")
+	}
+	for _, entry := range matchers(t) {
+		for _, tc := range suite.Cases {
+			t.Run(entry.name+"/"+tc.Name, func(t *testing.T) {
+				got, err := replay.Run(entry.m, tc)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.Auto != tc.ExpectAuto || got.Write != tc.ExpectWrite {
+					t.Errorf("got %+v, expected playback=%q write=%q", got, tc.ExpectAuto, tc.ExpectWrite)
+				}
+			})
+		}
 	}
 }
