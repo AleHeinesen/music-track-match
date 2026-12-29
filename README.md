@@ -20,6 +20,8 @@ A studio recording can appear on several releases. A live performance, cover or 
 
 The matcher compares each field separately. It measures ordered word blocks and how much of **each** title they cover, aligns artists one to one, and checks album edition, timing, disc and track number. Kana and romaji, Chinese character variants, featured credits, trusted aliases and valid ISRCs can provide additional evidence. Missing duration stays unknown. A generic album title adds no independent support.
 
+When the catalogs disagree about attribution or only one lists a subtitle, the matcher can use a tightly timed performance with corroborating credits for playback. These exceptions alone never authorize a playlist change. See the [decision rules](SPEC.md).
+
 ## Try it in Go
 
 Install the [reference module](reference/go/go.mod) in a Go project. Its lookup tables are embedded.

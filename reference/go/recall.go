@@ -426,6 +426,13 @@ func (m *Matcher) RecallWithOptions(p Provider, t Track, opts RecallOptions) (re
 			return out, nil
 		}
 	}
+	// An incomplete listing may name the second artist as the sole credit
+	// in the destination catalog. Try that before shortening the title.
+	if len(artists) == 2 && album.Name == "" && len(r.fp.TitleTokens) >= 3 {
+		if out := r.tracks(title+" "+artists[1], 0); out != nil {
+			return out, nil
+		}
+	}
 	// A failed quality probe on a relevant first page is a reason to page.
 	if r.next > 0 && (len(r.rejected) > 0 || len(r.pool) > 0 && r.opts.Verify == nil) {
 		if out := r.tracks(r.first, r.next); out != nil {

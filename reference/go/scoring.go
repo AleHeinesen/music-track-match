@@ -61,8 +61,16 @@ func (m *Matcher) CompareFingerprints(a Fingerprint, c Track, verifiedAlbumSim f
 		return Score{}, false
 	}
 	b := m.fingerprint(c, &a)
-	if len(b.TitleTokens) == 0 || !compatible(a, b) {
+	if len(b.TitleTokens) == 0 {
 		return Score{}, false
+	}
+	attributed := !compatible(a, b)
+	if attributed {
+		if !m.samePerformance(a, b) {
+			return Score{}, false
+		}
+		a.Qualifiers, b.Qualifiers = nil, nil
+		a.Edition, b.Edition = "", ""
 	}
 	s := Score{Playable: !c.Unavailable, Path: "title", ArtistKnown: len(a.credits) > 0 && len(b.credits) > 0}
 	if a.ISRC != "" && b.ISRC != "" {
@@ -160,6 +168,12 @@ func (m *Matcher) CompareFingerprints(a Fingerprint, c Track, verifiedAlbumSim f
 	conflict := independent && (a.Disc > 0 && b.Disc > 0 && a.Disc != b.Disc || a.TrackNo > 0 && b.TrackNo > 0 && !position)
 	timing := s.DurationKnown && s.Diff <= max(2*time.Second, min(5*time.Second, min(a.Duration, b.Duration)/100))
 	s.Confident = s.RecordingCode || titleStrong && aligned && !conflict && (timing || !s.DurationKnown && independent && position)
+	if attributed {
+		s.Path = "attribution"
+	} else if !s.Confident && titleStrong && artist && !conflict && s.DurationKnown && s.Diff <= time.Second && m.complementaryCredits(a, b) {
+		s.Path = "partial-credits"
+		s.Confident = true
+	}
 	// A localized credit (e.g. a vocalist vs. a circle) may be offered when
 	// both the recording title and an independent album are exact.
 	if !artist && independent && s.AlbumSim == 1 && s.TitleSim == 1 && n >= 6 && len(a.credits) == 1 && len(b.credits) == 1 && s.DurationKnown && s.Diff <= time.Second &&
@@ -217,7 +231,16 @@ func (m *Matcher) MatchTitleSimilarity(a string, aa []string, b string, bb []str
 
 // SafeForWrite requires independent support before changing a playlist.
 func (s Score) SafeForWrite() bool {
-	return s.Confident && !s.Ambiguous && (s.RecordingCode || s.ArtistRatio == 1 && s.TitleSim >= .90 && s.DurationKnown && s.Diff <= 2*time.Second)
+	if !s.Confident || s.Ambiguous {
+		return false
+	}
+	if s.RecordingCode {
+		return true
+	}
+	if s.Path == "attribution" || s.Path == "partial-credits" {
+		return false
+	}
+	return s.ArtistRatio == 1 && s.TitleSim >= .90 && s.DurationKnown && s.Diff <= 2*time.Second
 }
 
 func sameRecording(a, b Candidate, code string) bool {
