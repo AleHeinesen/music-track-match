@@ -128,6 +128,7 @@ type retrieval struct {
 	err      error
 	next     int
 	first    string
+	hasRows  bool
 }
 
 func (r *retrieval) permit() bool {
@@ -238,6 +239,7 @@ func (r *retrieval) tracks(q string, offset int) []Candidate {
 	if r.failed(err) || r.ctx.Err() != nil {
 		return nil
 	}
+	r.hasRows = r.hasRows || len(rows) > 0
 	hits := r.m.scoreRows(r.fp, rows, 0)
 	if next > 0 && offset == 0 && r.first == "" && (len(hits) > 0 || len(rows) > 0 && r.stats.Calls == 1) {
 		r.first = q
@@ -440,6 +442,14 @@ func (m *Matcher) RecallWithOptions(p Provider, t Track, opts RecallOptions) (re
 		}
 		r.next = 0
 	}
+	// Whole script runs are more selective than short windows. Query
+	// the CJK name before spending the remaining budget on album pages.
+	cjk, other := bilingualParts(title)
+	if (!r.hasRows || album.Name == "") && len([]rune(cjk)) >= 2 {
+		if out := r.tracks(cjk+" "+lead, 0); out != nil {
+			return out, nil
+		}
+	}
 	phrases := m.rankPhrases(title, opts.Frequency)
 	if len(phrases) > 0 && len(strings.Fields(title)) >= 3 && !translated(title, "") && len(r.pool) == 0 {
 		if out := r.tracks(phrases[0]+" "+lead, 0); out != nil {
@@ -459,6 +469,12 @@ func (m *Matcher) RecallWithOptions(p Provider, t Track, opts RecallOptions) (re
 		if strings.TrimSpace(a) != "" {
 			queries = append(queries, a+" "+lead)
 		}
+	}
+	if len([]rune(cjk)) >= 2 {
+		queries = append(queries, cjk+" "+lead)
+	}
+	if other != "" && len([]rune(other)) >= m.Tables.Config.Recall.MinFallbackPhraseRunes {
+		queries = append(queries, other+" "+lead)
 	}
 	for _, q := range phrases {
 		queries = append(queries, q+" "+lead)

@@ -116,7 +116,11 @@ func (m *Matcher) CompareFingerprints(a Fingerprint, c Track, verifiedAlbumSim f
 	o := m.overlap(a.TitleTokens, b.TitleTokens)
 	s.CoverageTarget = o.left
 	s.CoverageCandidate = o.right
-	if !strict {
+	joined, aliasConflict := m.joinedAlias(a, b)
+	if joined && !s.RecordingCode {
+		s.TitleSim = .96
+		s.Path = "title-alias"
+	} else if !strict {
 		dcfg := m.Tables.Config.DurationSeconds
 		maxDiff := sec(dcfg.RelaxedArtistOnlyMax)
 		if independent {
@@ -170,6 +174,8 @@ func (m *Matcher) CompareFingerprints(a Fingerprint, c Track, verifiedAlbumSim f
 	s.Confident = s.RecordingCode || titleStrong && aligned && !conflict && (timing || !s.DurationKnown && independent && position)
 	if attributed {
 		s.Path = "attribution"
+	} else if joined && !s.RecordingCode {
+		s.Confident = s.Confident && s.ArtistRatio == 1 && s.DurationKnown && s.Diff <= 2*time.Second
 	} else if !s.Confident && titleStrong && artist && !conflict && s.DurationKnown && s.Diff <= time.Second && m.complementaryCredits(a, b) {
 		s.Path = "partial-credits"
 		s.Confident = true
@@ -184,7 +190,7 @@ func (m *Matcher) CompareFingerprints(a Fingerprint, c Track, verifiedAlbumSim f
 	if s.RecordingCode && s.ArtistKnown && s.ArtistRatio == 0 && s.TitleSim < .90 {
 		s.Confident = false
 	}
-	if (a.Edition != b.Edition || a.Rating != b.Rating) && !s.RecordingCode {
+	if (aliasConflict || a.Edition != b.Edition || a.Rating != b.Rating) && !s.RecordingCode {
 		s.Confident = false
 	}
 	s.Value = 50*s.TitleSim + 30*s.ArtistRatio
@@ -236,6 +242,9 @@ func (s Score) SafeForWrite() bool {
 	}
 	if s.RecordingCode {
 		return true
+	}
+	if s.Path == "title-alias" && !s.AlbumHit {
+		return false
 	}
 	if s.Path == "attribution" || s.Path == "partial-credits" {
 		return false

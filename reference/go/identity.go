@@ -175,6 +175,14 @@ func (m *Matcher) parseTitle(raw string) Fingerprint {
 			return fragment
 		})
 	}
+	// Some catalogs delimit named editions with an underscore. Only
+	// interpret a suffix ending in a recognized version tag as metadata.
+	if i := strings.LastIndexByte(s, '_'); i > 0 && strings.TrimSpace(s[:i]) != "" {
+		tail := strings.TrimSpace(s[i+1:])
+		if tokens := m.SubstantiveTokens(tail); len(tokens) > 0 && m.Tables.StrictQualifiers[tokens[len(tokens)-1]] && annotation(tail) {
+			s = s[:i]
+		}
+	}
 	if strings.ContainsAny(s, "-–—") {
 		parts := suffix.Split(s, -1)
 		s = parts[0]

@@ -480,3 +480,32 @@ func TestCatalogCanRecheckEnrichedMetadata(t *testing.T) {
 		t.Fatalf("enriched catalog row never rechecked: %v %v", r, p.traces)
 	}
 }
+
+func TestEditionSeparators(t *testing.T) {
+	m := Default()
+	for _, pair := range [][2]string{
+		{"Dawn (Festival Extended)", "Dawn_Festival Extended"},
+		{"Dawn (Festival Extended Inst.)", "Dawn_Festival Extended (Instrumental)"},
+		{"Dawn (Alice Remix)", "Dawn_Alice Remix"},
+	} {
+		for _, p := range [][2]string{pair, {pair[1], pair[0]}} {
+			if c, ok := m.MatchTrack(sample(p[0]), []Track{sample(p[1])}); !ok || !c.Score.SafeForWrite() {
+				t.Errorf("same edition: %q: %+v", p, c.Score)
+			}
+		}
+	}
+	for _, pair := range [][2]string{
+		{"Dawn (Alice Remix)", "Dawn_Bob Remix"},
+		{"Dawn_Festival Extended", "Dawn"},
+		{"Dawn_Alice Remix", "Dawn_Remix"},
+		{"Dawn_Festival Extended", "Dawn_Festival Extended (Inst.)"},
+		{"Dawn_Festival Extended", "Sunrise_Festival Extended"},
+	} {
+		if c, ok := m.MatchTrack(sample(pair[0]), []Track{sample(pair[1])}); ok && c.Score.Confident {
+			t.Errorf("edition conflict: %q: %+v", pair, c.Score)
+		}
+	}
+	if fp := m.BuildFingerprint(sample("Blue_Live and Let Die")); len(fp.Qualifiers) != 0 || len(fp.TitleTokens) != 5 {
+		t.Errorf("ordinary words: %+v", fp)
+	}
+}
