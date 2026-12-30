@@ -137,3 +137,33 @@ func TestBilingualSearchUsesBothNamesAndKeepsFullEvidence(t *testing.T) {
 		t.Errorf("short search substituted the original input: %+v", r)
 	}
 }
+
+func TestDescriptiveAliasesAreNotConflictingTranslations(t *testing.T) {
+	m := Default()
+	for _, note := range []string{"TV动画《夏日》配乐", "电视剧《南方》片尾曲", "电影《夜空》主题曲"} {
+		a, b := sample("Next To You (在你身边)"), sample("Next To You")
+		b.Aliases = []string{note}
+		p := &lookup{}
+		if _, err := m.Recall(p, b, 1); err != nil || slices.Contains(p.traces, note+" Nova") {
+			t.Errorf("searched a usage note: %v %v", p.traces, err)
+		}
+		for _, pair := range [][2]Track{{a, b}, {b, a}} {
+			s, ok := m.CompareFingerprints(m.BuildFingerprint(pair[0]), pair[1], 0)
+			if !ok || !s.Confident || s.Path == "title-alias" {
+				t.Errorf("annotation %q changed primary comparison: %+v", note, s)
+			}
+		}
+	}
+}
+
+func TestArtistNameAcrossCJKForms(t *testing.T) {
+	m := Default()
+	for _, form := range []string{"譲", "讓", "让"} {
+		if !m.MatchSingleArtistName("久石让", "久石"+form) {
+			t.Errorf("unrecognized credit form %q", form)
+		}
+	}
+	if m.MatchSingleArtistName("久石让", "久石誠") {
+		t.Error("distinct credit accepted")
+	}
+}

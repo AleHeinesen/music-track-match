@@ -466,7 +466,7 @@ func (m *Matcher) RecallWithOptions(p Provider, t Track, opts RecallOptions) (re
 		queries = append(queries, title)
 	}
 	for _, a := range t.Aliases[:min(2, len(t.Aliases))] {
-		if strings.TrimSpace(a) != "" {
+		if len(m.parseAlias(a).TitleTokens) > 0 {
 			queries = append(queries, a+" "+lead)
 		}
 	}

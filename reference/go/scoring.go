@@ -39,7 +39,7 @@ func (m *Matcher) fingerprint(t Track, known *Fingerprint) Fingerprint {
 
 func (m *Matcher) aliasMatch(a, b Fingerprint) bool {
 	for _, name := range a.Aliases[:min(len(a.Aliases), 8)] {
-		v := m.parseTitle(name)
+		v := m.parseAlias(name)
 		if len(v.TitleTokens) > 0 && slices.Equal(v.TitleTokens, b.TitleTokens) && compatible(v, b) {
 			return true
 		}

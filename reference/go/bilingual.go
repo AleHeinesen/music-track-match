@@ -38,6 +38,19 @@ func bilingualParts(title string) (cjk, other string) {
 	return cjk, other
 }
 
+// Catalogs also use the alias field to describe a song's use in a film
+// or series. Such notes neither confirm nor contradict a translation.
+func (m *Matcher) parseAlias(name string) Fingerprint {
+	if len(name) > 2048 {
+		return Fingerprint{}
+	}
+	label := strings.TrimSpace(m.NormalizeInput(name))
+	if descriptor.MatchString(label) || strings.HasSuffix(label, "配乐") {
+		return Fingerprint{}
+	}
+	return m.parseTitle(name)
+}
+
 // When one title starts or ends with the entire other title, check the
 // remaining tokens against one declared translation. A conflicting translation
 // must not fall back to a high overlap score on the primary name alone.
@@ -63,7 +76,7 @@ func (m *Matcher) joinedAlias(a, b Fingerprint) (match, conflict bool) {
 		return false, false
 	}
 	for _, name := range a.Aliases[:min(len(a.Aliases), 8)] {
-		v := m.parseTitle(name)
+		v := m.parseAlias(name)
 		alias := strings.Join(v.TitleTokens, " ")
 		if !strings.ContainsFunc(alias, unicode.IsLetter) || !translated(left, alias) {
 			continue
